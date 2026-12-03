@@ -286,7 +286,3 @@ def hebe_zuweisung_auf(
     db.commit()
     return {"erfolgreich": True}
 
-@router.get("/test")
-async def test():
-    return {"test": "hier sind die quittungen"}
-

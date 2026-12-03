@@ -46,10 +46,6 @@ async def skiauftragListe(
     """
     return crud_skiservice.get_skiservice_liste(db, limit, last_id, saisonID, alle, sortierung, suche, status, bezahlt, benachrichtigt, erledigte)
 
-@router.get("/test")
-async def test():
-    return {"message": "Skiservice API is working!"}
-
 @router.get("/auftrag/{skiservice_auftrag_id}", response_model=AuftragSchema)
 async def get_auftrag(skiservice_auftrag_id: int, db: Session = Depends(get_db)):
     """

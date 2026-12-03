@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
-from app.core.zugriff import angemeldet, recht
+from app.core.zugriff import recht
 from sqlalchemy.orm import Session
 
 from app.schemas.saison import SaisonErstellen, SaisonsNamen
@@ -12,10 +12,6 @@ router = APIRouter(
     tags=["saison"],
     responses={404: {"description": "Not found"}},
 )
-
-@router.get("/test", dependencies=[Depends(angemeldet)])
-async def test():
-    return {"test": "test"}
 
 @router.get("/alle", response_model=list[SaisonsNamen])
 async def get_all_saisons(db: Session = Depends(get_db)):

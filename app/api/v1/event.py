@@ -26,15 +26,6 @@ terminal_manager = KundenTerminalManager()
 # Abstand der Heartbeats an die Terminals
 HEARTBEAT_SEKUNDEN = 15
 
-@router.get("/test", dependencies=[Depends(angemeldet)])
-async def test(request: Request):
-    async def event_stream():
-        for i in range(10):
-            yield f"data: Event {i}\n\n"
-            await asyncio.sleep(1)
-
-    return StreamingResponse(event_stream(), media_type="text/event-stream")
-
 @router.get("/terminals", dependencies=[Depends(angemeldet)])
 async def list_terminals(request: Request):
     terminals = terminal_manager.list_terminale()

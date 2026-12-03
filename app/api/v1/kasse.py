@@ -13,10 +13,6 @@ router = APIRouter(
     responses={404: {"description": "Not found"}},
 )
 
-@router.get("/test")
-async def test():
-    return {"test": "Kasse API is working!"}
-
 @router.get("/artikels", response_model=list[KassenArtikelSchema])
 async def artikels(artikelkategorie: KasseArtikelKategorie = KasseArtikelKategorie.auftrag, db: Session = Depends(get_db)):
     if artikelkategorie == KasseArtikelKategorie.auftrag:

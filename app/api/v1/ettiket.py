@@ -10,7 +10,8 @@ from app.utils.skiEttiket import SkiEttiket
 from app.services.saisonverleih_ettiket import EttiketFehler, etiketten_liste, verleih_ettiketten_drucken
 from app.services.skiserviceauftrag import skiServiceEttiketDrucken, skiServiceEttiketEinzelnDrucken
 
-from app.schemas.ettiketenprint import EttiketPrintRequest, EttiketPrintSkisSchema, VerleihEttiketEintrag, VerleihEttiketPrintSchema
+from app.schemas.antwort import Meldung
+from app.schemas.ettiketenprint import EttiketPrintSkisSchema, VerleihEttiketEintrag, VerleihEttiketPrintSchema
 from app.schemas.skiservice import AuftragSchema
 
 router = APIRouter(
@@ -19,11 +20,7 @@ router = APIRouter(
     responses={404: {"description": "Not found"}},
 )
 
-@router.get("/test")
-async def test():
-    return {"message": "Ettiket API is working!"}
-
-@router.get("/saisonfahrer/{saisonverleih_id}" , response_model=EttiketPrintRequest)
+@router.get("/saisonfahrer/{saisonverleih_id}" , response_model=Meldung)
 def print_saisonfahrer_ettiket(saisonverleih_id: int, db: Session = Depends(get_db)):
     """
     Druckt Ettiket für alle Fahrer im Saisonverleih^
@@ -77,7 +74,7 @@ def liste_verleih_ettiketten(verleih_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Verleih nicht gefunden")
     return etiketten_liste(verleih)
 
-@router.post("/verleih/{verleih_id}", response_model=EttiketPrintRequest)
+@router.post("/verleih/{verleih_id}", response_model=Meldung)
 def print_verleih_ettiketten(verleih_id: int, daten: VerleihEttiketPrintSchema, db: Session = Depends(get_db)):
     """Druckt die gewählten Etiketten eines Verleihs, ohne Auswahl alle"""
     verleih = crud_saisonverleih.get_saisonverleih(db, verleih_id)
@@ -93,7 +90,7 @@ def print_verleih_ettiketten(verleih_id: int, daten: VerleihEttiketPrintSchema, 
         return {"success": False, "message": f"Fehler beim Drucken: {str(e)}"}
     return {"success": True, "message": f"{anzahl} {'Etikett' if anzahl == 1 else 'Etiketten'} gedruckt."}
 
-@router.post("/schuh/{schuhID}" , response_model=EttiketPrintRequest)
+@router.post("/schuh/{schuhID}" , response_model=Meldung)
 def print_schuh_ettiket(schuhID: int, db: Session = Depends(get_db)):
     """
     Druckt Ettiket für Schuh (interne ID). QR-Code und Nummer zeigen die Schuh-Nr.
@@ -110,7 +107,7 @@ def print_schuh_ettiket(schuhID: int, db: Session = Depends(get_db)):
 
     return {"success": True, "message": f"Ettiket for Schuh {schuhID} printed."}
 
-@router.post("/serviceauftrag/{auftragid}", response_model=EttiketPrintRequest)
+@router.post("/serviceauftrag/{auftragid}", response_model=Meldung)
 def print_serviceAuftrag_erriket(auftragid: int, db: Session = Depends(get_db)):
     """
     Druck alle Ettiketen für einen Skiserice
@@ -129,7 +126,7 @@ def print_serviceAuftrag_erriket(auftragid: int, db: Session = Depends(get_db)):
 
     return {"success": True, "message": f"Ettiket für Skiservice {auftragid} ausgedruckt!"}
 
-@router.post("/serviceskis", response_model=EttiketPrintRequest)
+@router.post("/serviceskis", response_model=Meldung)
 def print_serviceSki_ettiket(ettiket_data: EttiketPrintSkisSchema, db: Session = Depends(get_db)):
     """
     Druck Ettiketen für spezifische Skis eines Skiservice-Auftrags

@@ -28,6 +28,3 @@ class StammdatenVerwendung(BaseModel):
 class Ausmustern(BaseModel):
     Ausgemustert: bool
 
-
-class LoeschErgebnis(BaseModel):
-    success: bool

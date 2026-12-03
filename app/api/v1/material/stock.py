@@ -5,7 +5,8 @@ from app.crud import materialstock as crud_materialstock
 from app.crud import materialverwendung
 from app.crud.materialverwendung import MaterialKonflikt, MaterialUngueltig
 from app.schemas.materialstock import SkiStockOut, SkiStockIn
-from app.schemas.materialverwendung import Ausmustern, LoeschErgebnis, VerleihVerwendung
+from app.schemas.antwort import Erfolg
+from app.schemas.materialverwendung import Ausmustern, VerleihVerwendung
 from app.db.deps import get_db
 
 router = APIRouter(
@@ -21,10 +22,6 @@ def _stock_oder_404(db: Session, stock_id: int):
         raise HTTPException(status_code=404, detail="Stock nicht gefunden")
     return stock
 
-
-@router.get("/test")
-async def test():
-    return {"message": "Materialstock API is working!"}
 
 @router.post("", response_model=SkiStockOut)
 def create_skistock( Bezeichnung: SkiStockIn, db: Session = Depends(get_db)):
@@ -67,7 +64,7 @@ def ausmustern_skistock(stock_id: int, daten: Ausmustern, db: Session = Depends(
     """
     return materialverwendung.setze_ausgemustert(db, _stock_oder_404(db, stock_id), daten.Ausgemustert)
 
-@router.delete("/{stock_id}", response_model=LoeschErgebnis)
+@router.delete("/{stock_id}", response_model=Erfolg)
 def loesche_skistock(stock_id: int, db: Session = Depends(get_db)):
     """
     Löscht einen Stock endgültig. Nur möglich, wenn er in keinem Verleih steckt.

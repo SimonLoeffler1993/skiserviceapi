@@ -21,10 +21,6 @@ router = APIRouter(
     responses={404: {"description": "Not found"}},
 )
 
-@router.get("/test")
-async def test():
-    return {"message": "Saisonverleih API is working!"}
-
 @router.get("/preise", response_model=SaisonVerleihPreiseListe)
 async def get_saisonverleihpreise(db: Session = Depends(get_db)):
     """

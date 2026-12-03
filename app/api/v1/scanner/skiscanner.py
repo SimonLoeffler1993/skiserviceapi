@@ -15,10 +15,6 @@ router = APIRouter(
     responses={404: {"description": "Not found"}},
 )
 
-@router.get("/test", dependencies=[Depends(angemeldet)])
-async def test():
-    return {"message": "Skiscanner API is working!"}
-
 @router.post("/scan", response_model=ScanAntwort)
 async def scan(scanner_data: ScannerRead, db: Session = Depends(get_db),
                zugriff: Zugriff = Depends(geraet_oder_angemeldet("scanner"))):

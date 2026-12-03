@@ -28,10 +28,6 @@ router = APIRouter(
 #     finally:
 #         db.close()
 
-@router.get("/test", dependencies=[Depends(angemeldet)])
-async def test():
-    return {"test": "test"}
-
 @router.get("/suchen", response_model=list[SkiKundeOut], dependencies=[Depends(angemeldet)])
 def search_kunde(
     vorname: str | None = Query(None, max_length=50),
