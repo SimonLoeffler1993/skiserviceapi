@@ -1,4 +1,6 @@
 
+from datetime import datetime
+
 from PIL import Image, ImageDraw, ImageFont
 import os
 from brother_ql import BrotherQLRaster, create_label
@@ -68,6 +70,36 @@ def labelmm2px(hoehe, breite, randpx=18):
     neubreite = mm2px(breite) - randpx * 2
     return round(neuhoehe), round(neubreite)
 
+WOCHENTAGE = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
+
+def formatiere_etikett_datum(datum: str, format: str | None) -> str:
+    """
+    Datum (gespeichert als TT.MM.JJJJ) im eingestellten Format LABEL_DATUMSFORMAT.
+    Wochentage aus eigener Liste, weil locale im Container nicht zuverlässig deutsch ist.
+    Lässt sich das Datum nicht lesen, bleibt der Text unverändert.
+    """
+    tag = None
+    for muster in ("%d.%m.%Y", "%Y-%m-%d"):
+        try:
+            tag = datetime.strptime(datum.strip(), muster)
+            break
+        except ValueError:
+            continue
+    if tag is None:
+        return datum
+
+    wochentag = WOCHENTAGE[tag.weekday()]
+    kurz = wochentag[:2] + "."
+    ohne_jahr = tag.strftime("%d.%m.")
+    mit_jahr = tag.strftime("%d.%m.%Y")
+    return {
+        "datum_kurz": ohne_jahr,
+        "wt_datum_kurz": f"{kurz} {ohne_jahr}",
+        "wt_datum": f"{kurz} {mit_jahr}",
+        "wochentag_datum_kurz": f"{wochentag}, {ohne_jahr}",
+        "wochentag": wochentag,
+    }.get(format or "", mit_jahr)
+
 # Bekannte Medientypen von brother_ql, z.B. "62" oder "62red"
 ALLE_LABELS = {label.identifier for label in ALL_LABELS}
 
@@ -80,6 +112,7 @@ class SkiEttiket:
         self.printerIdentifier = printerIdentifier or einstellungen.hole("LABELPRINTERIDENT")
         # Rot/Schwarz-Rolle (z.B. DK-22251): Medientyp "62red", gedruckt wird weiterhin schwarz
         self.rot = einstellungen.hole("LABELFARBE") == "rotschwarz"
+        self.datumsformat = einstellungen.hole("LABEL_DATUMSFORMAT")
         if self.rot:
             self.labelSize = f"{self.labelSize}red"
             if self.labelSize not in ALLE_LABELS:
@@ -206,7 +239,6 @@ class SkiEttiket:
 
         font_name  = lade_schrift(48, fett=True)
         font_label = lade_schrift(48, fett=True)
-        font_date  = lade_schrift(44, fett=True)
 
         RAND = 8
         Y = RAND +2 # laufende Y-Position
@@ -283,7 +315,9 @@ class SkiEttiket:
 
         # --- 4. Fertig-Datum (optional, zentriert) ---
         if fertig_datum:
-            datum_text = f"Fertig bis: {fertig_datum}"
+            datum_text = f"Fertig bis: {formatiere_etikett_datum(fertig_datum, self.datumsformat)}"
+            # Lange Formate (Wochentag ausgeschrieben) verkleinern, damit sie auf das Etikett passen
+            font_date = passende_schrift(draw, datum_text, labelpxbreite - 2 * RAND - 10, 44, 28, fett=True)
             datum_bbox = draw.textbbox((0, 0), datum_text, font=font_date)
             datum_breite = datum_bbox[2] - datum_bbox[0]
             datum_x = (labelpxbreite - datum_breite) // 2

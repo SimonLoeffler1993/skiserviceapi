@@ -62,6 +62,9 @@ VERLEIH_STARTSTATUS_TEXT = (
     "wird automatisch gesetzt, sobald alle Bindungen geprüft sind. Unterwegs: gilt als heute abgeholt."
 )
 
+# Format des „Fertig bis“-Datums auf dem Skiservice-Etikett, siehe app/utils/skiEttiket.py
+ETIKETT_DATUM_OPTIONEN = ["datum", "datum_kurz", "wt_datum_kurz", "wt_datum", "wochentag_datum_kurz", "wochentag"]
+
 # Längster Countdown am Hardware-Scanner in Sekunden
 SCANNER_COUNTDOWN_MAX = 60
 
@@ -93,6 +96,9 @@ DEFINITIONEN: list[EinstellungDefinition] = [
     EinstellungDefinition("LABELFARBE", "drucker", "Etikettenrolle", typ="auswahl", standard="schwarz",
                           optionen=["schwarz", "rotschwarz"],
                           beschreibung="Rot/Schwarz (z.B. DK-22251) gibt es nur in 62 mm. Gedruckt wird in Schwarz."),
+    EinstellungDefinition("LABEL_DATUMSFORMAT", "drucker", "Datum auf dem Etikett", typ="auswahl",
+                          standard="datum", optionen=ETIKETT_DATUM_OPTIONEN,
+                          beschreibung="Format des „Fertig bis“-Datums auf dem Skiservice-Etikett."),
     EinstellungDefinition("PRINTSAISONVERLEIHCREATION", "drucker", "Etiketten beim Anlegen eines Verleihs drucken",
                           typ="bool", standard=False),
 
