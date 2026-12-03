@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.db.session import SessionLocal
 from app.models.einstellung import Einstellung
+from app.schemas.einstellungen import EinstellungRead
 
 logger = logging.getLogger(__name__)
 
@@ -293,23 +294,23 @@ def hole(schluessel: str) -> Any:
     return _umwandeln(definition, werte.get(schluessel))
 
 
-def alle_fuer_anzeige() -> list[dict]:
+def alle_fuer_anzeige() -> list[EinstellungRead]:
     """Alle Einstellungen für das Center. Geheime Werte werden nie zurückgegeben, nur ob sie gesetzt sind."""
     werte = _lade_cache()
     ergebnis = []
     for d in DEFINITIONEN:
         gespeichert = werte.get(d.schluessel)
-        ergebnis.append({
-            "schluessel": d.schluessel,
-            "gruppe": d.gruppe,
-            "gruppe_bezeichnung": GRUPPEN[d.gruppe],
-            "bezeichnung": d.bezeichnung,
-            "beschreibung": d.beschreibung,
-            "typ": d.typ,
-            "optionen": d.optionen,
-            "wert": None if d.geheim else _umwandeln(d, gespeichert),
-            "gesetzt": bool(gespeichert),
-        })
+        ergebnis.append(EinstellungRead(
+            schluessel=d.schluessel,
+            gruppe=d.gruppe,
+            gruppe_bezeichnung=GRUPPEN[d.gruppe],
+            bezeichnung=d.bezeichnung,
+            beschreibung=d.beschreibung,
+            typ=d.typ,
+            optionen=d.optionen,
+            wert=None if d.geheim else _umwandeln(d, gespeichert),
+            gesetzt=bool(gespeichert),
+        ))
     return ergebnis
 
 

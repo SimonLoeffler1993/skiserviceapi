@@ -1,6 +1,7 @@
 import logging
 
 from app.models.saisonverleih import SaisonVerleih
+from app.schemas.ettiketenprint import VerleihEtikett
 from app.services.skiserviceauftrag import appHost, bindungsdaten_zeile, kunden_name
 from app.utils.skiEttiket import SkiEttiket
 
@@ -28,7 +29,7 @@ def material_nummern(verleih: SaisonVerleih) -> dict[int, int]:
     return {material.ID: nr for nr, material in enumerate(sorted(verleih.Material, key=lambda m: m.ID), start=1)}
 
 
-def etiketten_liste(verleih: SaisonVerleih) -> list[dict]:
+def etiketten_liste(verleih: SaisonVerleih) -> list[VerleihEtikett]:
     """
     Ein Etikett je Leihski und je Leihschuh, damit das Material in der Werkstatt eindeutig zugeordnet werden kann.
     Materialzeilen ohne Ski und Schuh (nur Preis oder Stock) bekommen ebenfalls eines.
@@ -51,41 +52,41 @@ def etiketten_liste(verleih: SaisonVerleih) -> list[dict]:
         # Statt Ski-/Schuhnummer: Fahrer (falls vorhanden) und laufende Nummer, z.B. "Simon #1" oder "#2"
         kennung = f"{fahrer} #{nr}" if fahrer else f"#{nr}"
         if material.skinr:
-            liste.append({
-                "Schluessel": f"{material.ID}-ski",
-                "Name": name,
-                "Fahrer": fahrer,
-                "Bezeichnung": bezeichnung,
-                "Teil": f"SKI {kennung}",
-                "Info": info,
-                "Url": url,
-                "Bindung": bindungsdaten_zeile(material.bindungsdaten),
-            })
+            liste.append(VerleihEtikett(
+                Schluessel=f"{material.ID}-ski",
+                Name=name,
+                Fahrer=fahrer,
+                Bezeichnung=bezeichnung,
+                Teil=f"SKI {kennung}",
+                Info=info,
+                Url=url,
+                Bindung=bindungsdaten_zeile(material.bindungsdaten),
+            ))
         if material.Schuh:
             schuh = material.Schuh
             groesse = _groesse(schuh.Groese)
             sohle = material.bindungsdaten.Sohle if material.bindungsdaten and material.bindungsdaten.Sohle else schuh.Sohle
-            liste.append({
-                "Schluessel": f"{material.ID}-schuh",
-                "Name": name,
-                "Fahrer": fahrer,
-                "Bezeichnung": bezeichnung,
-                "Teil": f"SCHUH {kennung}" + (f" · {groesse}" if groesse else ""),
-                "Info": info,
-                "Url": url,
-                "Bindung": f"Sohle {sohle}mm" if sohle else None,
-            })
+            liste.append(VerleihEtikett(
+                Schluessel=f"{material.ID}-schuh",
+                Name=name,
+                Fahrer=fahrer,
+                Bezeichnung=bezeichnung,
+                Teil=f"SCHUH {kennung}" + (f" · {groesse}" if groesse else ""),
+                Info=info,
+                Url=url,
+                Bindung=f"Sohle {sohle}mm" if sohle else None,
+            ))
         if not material.skinr and not material.Schuh:
-            liste.append({
-                "Schluessel": f"{material.ID}-material",
-                "Name": name,
-                "Fahrer": fahrer,
-                "Bezeichnung": bezeichnung,
-                "Teil": f"STOCK {kennung}" if material.Stock else kennung,
-                "Info": info,
-                "Url": url,
-                "Bindung": bindungsdaten_zeile(material.bindungsdaten),
-            })
+            liste.append(VerleihEtikett(
+                Schluessel=f"{material.ID}-material",
+                Name=name,
+                Fahrer=fahrer,
+                Bezeichnung=bezeichnung,
+                Teil=f"STOCK {kennung}" if material.Stock else kennung,
+                Info=info,
+                Url=url,
+                Bindung=bindungsdaten_zeile(material.bindungsdaten),
+            ))
     return liste
 
 
@@ -93,17 +94,17 @@ def verleih_ettiketten_drucken(verleih: SaisonVerleih, schluessel: list[str] | N
     """Druckt die gewählten Etiketten (ohne Auswahl alle) und gibt die Anzahl zurück."""
     liste = etiketten_liste(verleih)
     if schluessel is not None:
-        bekannt = {eintrag["Schluessel"] for eintrag in liste}
+        bekannt = {eintrag.Schluessel for eintrag in liste}
         unbekannt = [s for s in schluessel if s not in bekannt]
         if unbekannt:
             raise ValueError(f"Unbekannte Etiketten: {', '.join(unbekannt)}")
-        liste = [eintrag for eintrag in liste if eintrag["Schluessel"] in schluessel]
+        liste = [eintrag for eintrag in liste if eintrag.Schluessel in schluessel]
     if not liste:
         raise EttiketFehler("Keine Etiketten zum Drucken, der Verleih hat kein Material.")
 
     drucker = SkiEttiket()
     for eintrag in liste:
-        drucker.verleihEttiket(eintrag["Name"], eintrag["Teil"], eintrag["Info"], eintrag["Url"], eintrag["Bindung"])
+        drucker.verleihEttiket(eintrag.Name, eintrag.Teil, eintrag.Info, eintrag.Url, eintrag.Bindung)
     logger.info("%s Verleih-Etiketten für %s erstellt, jetzt kommt der Druck", len(liste), verleih.Name)
     if not drucker.drucken():
         raise EttiketFehler("Drucker nicht erreichbar, bitte die Etikettendrucker-Einstellungen prüfen.")
