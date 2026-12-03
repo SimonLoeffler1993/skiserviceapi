@@ -14,7 +14,7 @@ from app.services.verleih_benachrichtigung import abhol_mail_mit_status, abhol_m
 from app.schemas.quittung import BezahltSetzen
 from app.schemas.scanner import ScannerWebSocketMessage
 from app.utils.skiscannerguimanager import scanner_gui_manager
-from app.schemas.antwort import Erfolg
+from app.schemas.antwort import Erfolg, Meldung
 
 router = APIRouter(
     prefix="/saisonverleih",
@@ -28,7 +28,7 @@ async def get_saisonverleihpreise(db: Session = Depends(get_db)):
     Zeigt alle Saisonverleihpreise an inklusieve der Gültigkeit und Historische.
     """
     preise = crud_saisonverleih.get_saisonverleihpreise(db)
-    return {"preise": preise}
+    return SaisonVerleihPreiseListe(preise=preise)
 
 @router.post("/preise", response_model=SaisonVerleihPreisRead, dependencies=[Depends(recht("preise.verwalten"))])
 async def erstelle_saisonverleihpreis(preis: SaisonVerleihPreisBase, db: Session = Depends(get_db)):
@@ -115,7 +115,7 @@ def get_saisonverleih_pdf(saisonverleih_id: int, db: Session = Depends(get_db)):
         "Content-Disposition": f"inline; filename=saisonverleih_{saisonverleih_id}.pdf"
     })
 
-@router.post("/zurueckgeben/{saisonverleih_id}", dependencies=[Depends(recht("verleih.status"))])
+@router.post("/zurueckgeben/{saisonverleih_id}", response_model=Meldung, dependencies=[Depends(recht("verleih.status"))])
 async def saisonverleih_zurueckgeben(saisonverleih_id: int, db: Session = Depends(get_db), zurueck: bool = True):
     """
     Markiert einen Saisonverleih als zurückgegeben.
@@ -123,7 +123,7 @@ async def saisonverleih_zurueckgeben(saisonverleih_id: int, db: Session = Depend
     result = crud_saisonverleih.set_Saisonverleih_Zurueck(db, saisonverleih_id, zurueck)
     if not result:
         raise HTTPException(status_code=404, detail="Saisonverleih not found")
-    return {"message": f"Saisonverleih {saisonverleih_id} wurde als zurückgegeben markiert", "success": True}
+    return Meldung(success=True, message=f"Saisonverleih {saisonverleih_id} wurde als zurückgegeben markiert")
 
 @router.patch("/{saisonverleih_id}/status", response_model=SaisonVerleihRead, dependencies=[Depends(recht("verleih.status"))])
 def setze_verleih_status(saisonverleih_id: int, daten: VerleihStatusAenderung, db: Session = Depends(get_db)):

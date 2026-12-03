@@ -60,11 +60,11 @@ def print_saisonfahrer_ettiket(saisonverleih_id: int, db: Session = Depends(get_
             # print("Drucke Ettiketen...")
             ettiket_printer.drucken()
     except Exception as e:
-        return {"success": False, "message": f"Error printing ettiket: {str(e)}"}
+        return Meldung(success=False, message=f"Error printing ettiket: {str(e)}")
 
     if not labelPrint:
-        return {"success": False, "message": "Kein Fahrername für Ettiket vorhanden."}
-    return {"success": True, "message": f"Ettiket for Saisonverleih ID {saisonverleih_id} printed."}
+        return Meldung(success=False, message="Kein Fahrername für Ettiket vorhanden.")
+    return Meldung(success=True, message=f"Ettiket for Saisonverleih ID {saisonverleih_id} printed.")
 
 @router.get("/verleih/{verleih_id}", response_model=list[VerleihEttiketEintrag])
 def liste_verleih_ettiketten(verleih_id: int, db: Session = Depends(get_db)):
@@ -85,10 +85,10 @@ def print_verleih_ettiketten(verleih_id: int, daten: VerleihEttiketPrintSchema, 
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
     except EttiketFehler as e:
-        return {"success": False, "message": str(e)}
+        return Meldung(success=False, message=str(e))
     except Exception as e:
-        return {"success": False, "message": f"Fehler beim Drucken: {str(e)}"}
-    return {"success": True, "message": f"{anzahl} {'Etikett' if anzahl == 1 else 'Etiketten'} gedruckt."}
+        return Meldung(success=False, message=f"Fehler beim Drucken: {str(e)}")
+    return Meldung(success=True, message=f"{anzahl} {'Etikett' if anzahl == 1 else 'Etiketten'} gedruckt.")
 
 @router.post("/schuh/{schuhID}" , response_model=Meldung)
 def print_schuh_ettiket(schuhID: int, db: Session = Depends(get_db)):
@@ -97,15 +97,15 @@ def print_schuh_ettiket(schuhID: int, db: Session = Depends(get_db)):
     """
     schuh = crud_materialschuh.get_eigen_schuh_by_id(db, schuhID)
     if not schuh:
-        return {"success": False, "message": f"Error Drucken ettiket: Schuh {schuhID} nicht gefunden."}
+        return Meldung(success=False, message=f"Error Drucken ettiket: Schuh {schuhID} nicht gefunden.")
     try:
         ettiket_printer = SkiEttiket()
         ettiket_printer.SchuhEttiket(hersteller=schuh.Modell.Hersteller.Name, modell=schuh.Modell.Modell, groesse=str(schuh.Groese), qrdata=schuh.SchuhNr)
         ettiket_printer.drucken()
     except Exception as e:
-        return {"success": False, "message": f"Error printing ettiket: {str(e)}"}
+        return Meldung(success=False, message=f"Error printing ettiket: {str(e)}")
 
-    return {"success": True, "message": f"Ettiket for Schuh {schuhID} printed."}
+    return Meldung(success=True, message=f"Ettiket for Schuh {schuhID} printed.")
 
 @router.post("/serviceauftrag/{auftragid}", response_model=Meldung)
 def print_serviceAuftrag_erriket(auftragid: int, db: Session = Depends(get_db)):
@@ -115,16 +115,16 @@ def print_serviceAuftrag_erriket(auftragid: int, db: Session = Depends(get_db)):
     try:
         auftrag = crud_skiservice.getSkiserviceAuftrag(db, auftragid)
         if not auftrag:
-            return {"success": False, "message": f"Error Drucken ettiket: Skiservice {auftragid} nicht gefunden."}
+            return Meldung(success=False, message=f"Error Drucken ettiket: Skiservice {auftragid} nicht gefunden.")
 
         # Sql Alchemy Modell in object
         skiserviceAuftrag = AuftragSchema.model_validate(auftrag)
 
         skiServiceEttiketDrucken(skiserviceAuftrag)
     except Exception as e:
-        return {"success": False, "message": f"Fehler beim Drucken ettiket: {str(e)}"}
+        return Meldung(success=False, message=f"Fehler beim Drucken ettiket: {str(e)}")
 
-    return {"success": True, "message": f"Ettiket für Skiservice {auftragid} ausgedruckt!"}
+    return Meldung(success=True, message=f"Ettiket für Skiservice {auftragid} ausgedruckt!")
 
 @router.post("/serviceskis", response_model=Meldung)
 def print_serviceSki_ettiket(ettiket_data: EttiketPrintSkisSchema, db: Session = Depends(get_db)):
@@ -136,22 +136,22 @@ def print_serviceSki_ettiket(ettiket_data: EttiketPrintSkisSchema, db: Session =
         if ettiket_data.auftrag_id is None:
             # Wenn keine auftrag_id übergeben wurde, dann die auftrag_id anhand der ski_ids ermitteln
             if len(ettiket_data.ski_ids) == 0:
-                return {"success": False, "message": "Keine Ski IDs übergeben."}
+                return Meldung(success=False, message="Keine Ski IDs übergeben.")
             
             auftrag_id = crud_skiservice.get_auftragid_from_skiid(db, ettiket_data.ski_ids[0])
             if auftrag_id is None:
-                return {"success": False, "message": f"Error Drucken ettiket: Auftrag für Ski ID {ettiket_data.ski_ids[0]} nicht gefunden."}
+                return Meldung(success=False, message=f"Error Drucken ettiket: Auftrag für Ski ID {ettiket_data.ski_ids[0]} nicht gefunden.")
             ettiket_data.auftrag_id = auftrag_id
             
         auftrag = crud_skiservice.getSkiserviceAuftrag(db, ettiket_data.auftrag_id)
         if not auftrag:
-            return {"success": False, "message": f"Error Drucken ettiket: Skiservice {ettiket_data.auftrag_id} nicht gefunden."}
+            return Meldung(success=False, message=f"Error Drucken ettiket: Skiservice {ettiket_data.auftrag_id} nicht gefunden.")
 
         # Sql Alchemy Modell in object
         skiserviceAuftrag = AuftragSchema.model_validate(auftrag)
 
         skiServiceEttiketEinzelnDrucken(skiserviceAuftrag, ettiket_data.ski_ids)
     except Exception as e:
-        return {"success": False, "message": f"Fehler beim Drucken ettiket: {str(e)}"}
+        return Meldung(success=False, message=f"Fehler beim Drucken ettiket: {str(e)}")
 
-    return {"success": True, "message": f"Ettiket für Skiservice {ettiket_data.auftrag_id} ausgedruckt!"}
+    return Meldung(success=True, message=f"Ettiket für Skiservice {ettiket_data.auftrag_id} ausgedruckt!")

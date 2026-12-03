@@ -73,8 +73,8 @@ def teste_mail(daten: TestMail):
     try:
         sendeMail(msg)
     except Exception as e:
-        return {"success": False, "message": f"Mail konnte nicht gesendet werden: {e}"}
-    return {"success": True, "message": f"Test-Mail an {daten.empfaenger} gesendet."}
+        return TestErgebnis(success=False, message=f"Mail konnte nicht gesendet werden: {e}")
+    return TestErgebnis(success=True, message=f"Test-Mail an {daten.empfaenger} gesendet.")
 
 
 @router.post("/test/drucker", response_model=TestErgebnis)
@@ -83,21 +83,21 @@ def teste_drucker():
         etikett = SkiEttiket()
         etikett.saisonFahererName("Test")
         if not etikett.drucken():
-            return {"success": False, "message": f"Drucker {etikett.printerIdentifier} nicht erreichbar."}
+            return TestErgebnis(success=False, message=f"Drucker {etikett.printerIdentifier} nicht erreichbar.")
     except Exception as e:
-        return {"success": False, "message": f"Drucken fehlgeschlagen: {e}"}
-    return {"success": True, "message": "Test-Etikett gedruckt."}
+        return TestErgebnis(success=False, message=f"Drucken fehlgeschlagen: {e}")
+    return TestErgebnis(success=True, message="Test-Etikett gedruckt.")
 
 
 @router.post("/test/lexware", response_model=TestErgebnis)
 def teste_lexware():
     if not einstellungen.hole("LEXWARE_APIKEY"):
-        return {"success": False, "message": "Kein API Key hinterlegt."}
+        return TestErgebnis(success=False, message="Kein API Key hinterlegt.")
     try:
         profil = LexwareAPI().get_profil()
     except Exception as e:
-        return {"success": False, "message": f"Verbindung fehlgeschlagen: {e}"}
-    return {"success": True, "message": f"Verbunden mit {profil.get('companyName', 'Lexware Office')}."}
+        return TestErgebnis(success=False, message=f"Verbindung fehlgeschlagen: {e}")
+    return TestErgebnis(success=True, message=f"Verbunden mit {profil.get('companyName', 'Lexware Office')}.")
 
 
 @router.post("/test/oidc", response_model=TestErgebnis)
@@ -106,5 +106,5 @@ def teste_oidc():
     try:
         info = oidc.testen()
     except oidc.OidcFehler as e:
-        return {"success": False, "message": e.text}
-    return {"success": True, "message": f"Verbunden mit {info['anbieter']} ({info['issuer']}).", "data": info}
+        return TestErgebnis(success=False, message=e.text)
+    return TestErgebnis(success=True, message=f"Verbunden mit {info['anbieter']} ({info['issuer']}).", data=info)
