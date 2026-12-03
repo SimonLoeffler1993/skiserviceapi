@@ -8,6 +8,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
 from app.models.saisonverleih import SaisonVerleih, SaisonVerleihMaterial
+from app.schemas.materialverwendung import VerleihVerwendung
 
 
 class MaterialKonflikt(Exception):
@@ -18,7 +19,7 @@ class MaterialUngueltig(Exception):
     """Ungültige Eingabe (HTTP 400)."""
 
 
-def verwendung(db: Session, bedingung) -> list[dict]:
+def verwendung(db: Session, bedingung) -> list[VerleihVerwendung]:
     """
     Verleihe, in denen das Material steckt, neueste zuerst.
     bedingung: Filter auf SaisonVerleihMaterial, z.B. SaisonVerleihMaterial.schuhnr == 5
@@ -31,31 +32,33 @@ def verwendung(db: Session, bedingung) -> list[dict]:
     )
     # Ein Eintrag pro Verleih, auch wenn das Material mehrfach darin steckt
     # (z.B. derselbe Stocktyp für zwei Kinder). Die Fahrer werden zusammengefasst.
-    ergebnis: dict[int, dict] = {}
+    verleihe: dict[int, SaisonVerleih] = {}
+    fahrer: dict[int, list[str]] = {}
     for material in eintraege:
         verleih = material.saisonverleih
         if verleih is None:
             continue
-        eintrag = ergebnis.get(verleih.ID)
-        if eintrag is None:
-            kunde = verleih.Kunde
-            eintrag = ergebnis[verleih.ID] = {
-                "ID": verleih.ID,
-                "Name": verleih.Name,
-                "Art": verleih.Art,
-                "Start_Am": verleih.Start_Am,
-                "Ende_Am": verleih.Ende_Am,
-                "Kunde": " ".join(t for t in ((kunde.Vorname if kunde else None), (kunde.Nachname if kunde else None)) if t) or "Unbekannt",
-                "Fahrer": [],
-                "Zurueck": bool(verleih.Zurueck),
-                "Status": verleih.Status,
-            }
-        fahrer = (material.SkiFahrerName or "").strip()
-        if fahrer and fahrer not in eintrag["Fahrer"]:
-            eintrag["Fahrer"].append(fahrer)
-    for eintrag in ergebnis.values():
-        eintrag["Fahrer"] = ", ".join(eintrag["Fahrer"]) or None
-    return sorted(ergebnis.values(), key=lambda e: e["ID"], reverse=True)
+        verleihe.setdefault(verleih.ID, verleih)
+        namen = fahrer.setdefault(verleih.ID, [])
+        name = (material.SkiFahrerName or "").strip()
+        if name and name not in namen:
+            namen.append(name)
+
+    def eintrag(verleih: SaisonVerleih) -> VerleihVerwendung:
+        kunde = verleih.Kunde
+        return VerleihVerwendung(
+            ID=verleih.ID,
+            Name=verleih.Name,
+            Art=verleih.Art,
+            Start_Am=verleih.Start_Am,
+            Ende_Am=verleih.Ende_Am,
+            Kunde=" ".join(t for t in ((kunde.Vorname if kunde else None), (kunde.Nachname if kunde else None)) if t) or "Unbekannt",
+            Fahrer=", ".join(fahrer[verleih.ID]) or None,
+            Zurueck=bool(verleih.Zurueck),
+            Status=verleih.Status,
+        )
+
+    return [eintrag(verleihe[verleih_id]) for verleih_id in sorted(verleihe, reverse=True)]
 
 
 def anzahl_verleihe(db: Session, bedingung) -> int:

@@ -3,6 +3,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.crud import materialverwendung as verwendung
+from app.schemas.materialverwendung import StammdatenVerwendung, VerleihVerwendung
 from app.crud.materialverwendung import MaterialKonflikt, MaterialUngueltig
 from app.models.materialschuh import EigenSchuh, VerleihSchuhHersteller, VerleihSchuhModell
 from app.models.saisonverleih import SaisonVerleihMaterial
@@ -107,7 +108,7 @@ def aendere_eigen_schuh(db: Session, schuh_id: int, daten: EigenSchuhUpdate):
     return schuh
 
 
-def verwendung_eigen_schuh(db: Session, schuh: EigenSchuh) -> list[dict]:
+def verwendung_eigen_schuh(db: Session, schuh: EigenSchuh) -> list[VerleihVerwendung]:
     return verwendung.verwendung(db, SaisonVerleihMaterial.schuhnr == schuh.ID)
 
 
@@ -139,14 +140,14 @@ def aendere_hersteller(db: Session, hersteller_id: int, daten: VerleihSchuhHerst
     db.refresh(hersteller)
     return hersteller
 
-def verwendung_hersteller(db: Session, hersteller_id: int) -> dict:
+def verwendung_hersteller(db: Session, hersteller_id: int) -> StammdatenVerwendung:
     modelle = db.query(VerleihSchuhModell).filter(VerleihSchuhModell.Hersteller_ID == hersteller_id).order_by(VerleihSchuhModell.Modell).all()
-    return {"Anzahl": len(modelle), "Beispiele": [m.Modell or "?" for m in modelle[:5]]}
+    return StammdatenVerwendung(Anzahl=len(modelle), Beispiele=[m.Modell or "?" for m in modelle[:5]])
 
 def loesche_hersteller(db: Session, hersteller: VerleihSchuhHersteller):
     benutzt = verwendung_hersteller(db, hersteller.ID)
-    if benutzt["Anzahl"]:
-        raise MaterialKonflikt(f"Wird noch von {benutzt['Anzahl']} {'Modell' if benutzt['Anzahl'] == 1 else 'Modellen'} verwendet und kann nicht gelöscht werden.")
+    if benutzt.Anzahl:
+        raise MaterialKonflikt(f"Wird noch von {benutzt.Anzahl} {'Modell' if benutzt.Anzahl == 1 else 'Modellen'} verwendet und kann nicht gelöscht werden.")
     db.delete(hersteller)
     db.commit()
 
@@ -179,13 +180,13 @@ def aendere_modell(db: Session, modell_id: int, daten: VerleihSchuhModellUpdate)
     db.refresh(modell)
     return modell
 
-def verwendung_modell(db: Session, modell_id: int) -> dict:
+def verwendung_modell(db: Session, modell_id: int) -> StammdatenVerwendung:
     schuhe = db.query(EigenSchuh).filter(EigenSchuh.Modell_ID == modell_id).order_by(EigenSchuh.ID).all()
-    return {"Anzahl": len(schuhe), "Beispiele": [s.SchuhNr for s in schuhe[:5]]}
+    return StammdatenVerwendung(Anzahl=len(schuhe), Beispiele=[s.SchuhNr for s in schuhe[:5]])
 
 def loesche_modell(db: Session, modell: VerleihSchuhModell):
     benutzt = verwendung_modell(db, modell.ID)
-    if benutzt["Anzahl"]:
-        raise MaterialKonflikt(f"Wird noch von {benutzt['Anzahl']} {'Schuh' if benutzt['Anzahl'] == 1 else 'Schuhen'} verwendet und kann nicht gelöscht werden.")
+    if benutzt.Anzahl:
+        raise MaterialKonflikt(f"Wird noch von {benutzt.Anzahl} {'Schuh' if benutzt.Anzahl == 1 else 'Schuhen'} verwendet und kann nicht gelöscht werden.")
     db.delete(modell)
     db.commit()
