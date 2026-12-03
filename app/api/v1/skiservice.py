@@ -20,6 +20,7 @@ from app.utils.mail import sendeFertigMail, skizusammenfassen
 from app.services import skiserviceauftrag
 from app.services.bezahlstatus import auftrag_bezahlt_setzen
 from app.schemas.quittung import BezahltSetzen
+from app.schemas.antwort import Erfolg
 
 router = APIRouter(
     prefix="/skiservice",
@@ -241,7 +242,7 @@ def benachrichtige_kunde(skiservice_auftrag_id: int, db: Session = Depends(get_d
     return crud_skiservice.getSkiserviceAuftrag(db, skiservice_auftrag_id)
 
 
-@router.delete("/auftrag/{skiservice_auftrag_id}", dependencies=[Depends(recht("skiservice.loeschen"))])
+@router.delete("/auftrag/{skiservice_auftrag_id}", response_model=Erfolg, dependencies=[Depends(recht("skiservice.loeschen"))])
 def loesche_auftrag(skiservice_auftrag_id: int, db: Session = Depends(get_db)):
     """
     Löscht einen Auftrag mit allen Ski. Bezahlte Aufträge können nicht gelöscht werden.
@@ -251,7 +252,7 @@ def loesche_auftrag(skiservice_auftrag_id: int, db: Session = Depends(get_db)):
             raise HTTPException(status_code=404, detail="Auftrag nicht gefunden")
     except crud_skiservice.AuftragGesperrt as e:
         raise HTTPException(status_code=409, detail=str(e))
-    return {"success": True}
+    return Erfolg()
 
 
 @router.post("/auftrag/{skiservice_auftrag_id}/ski", response_model=AuftragSchema)

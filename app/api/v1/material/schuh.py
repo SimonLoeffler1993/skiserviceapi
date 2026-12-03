@@ -111,7 +111,7 @@ def loesche_eigen_schuh(schuh_id: int, db: Session = Depends(get_db)):
         crud_materialschuh.loesche_eigen_schuh(db, _schuh_oder_404(db, schuh_id))
     except MaterialKonflikt as e:
         _fehler(e)
-    return {"success": True}
+    return Erfolg()
 
 
 # --- Hersteller ---
@@ -156,7 +156,7 @@ def loesche_hersteller(hersteller_id: int, db: Session = Depends(get_db)):
         crud_materialschuh.loesche_hersteller(db, hersteller)
     except MaterialKonflikt as e:
         _fehler(e)
-    return {"success": True}
+    return Erfolg()
 
 
 # --- Modelle ---
@@ -201,4 +201,4 @@ def loesche_modell(modell_id: int, db: Session = Depends(get_db)):
         crud_materialschuh.loesche_modell(db, modell)
     except MaterialKonflikt as e:
         _fehler(e)
-    return {"success": True}
+    return Erfolg()

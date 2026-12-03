@@ -6,6 +6,7 @@ from app.db.deps import get_db
 from app.schemas.checkin import CheckinRead, CheckinSchluesselRead, CheckinStatus, CheckinUebernommen
 from app.services import checkin as checkin_service
 from app.services import checkin_schluessel
+from app.schemas.antwort import Erfolg
 
 router = APIRouter(
     prefix="/checkin",
@@ -64,7 +65,7 @@ def uebernehmen(checkin_id: str, db: Session = Depends(get_db)):
     return {"kunde": ergebnis.kunde, "warnung": ergebnis.warnung}
 
 
-@router.delete("/{checkin_id}", dependencies=[Depends(recht("kunden.anlegen"))])
+@router.delete("/{checkin_id}", response_model=Erfolg, dependencies=[Depends(recht("kunden.anlegen"))])
 def verwerfen(checkin_id: str):
     """Löscht einen Check-in, z.B. Spam."""
     try:
@@ -73,4 +74,4 @@ def verwerfen(checkin_id: str):
         raise HTTPException(status_code=503, detail=str(fehler))
     except checkin_service.CheckinNichtGefunden:
         raise HTTPException(status_code=404, detail="Der Check-in wurde bereits übernommen oder verworfen.")
-    return {"success": True}
+    return Erfolg()

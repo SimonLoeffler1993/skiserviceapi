@@ -6,6 +6,7 @@ from app.core.zugriff import recht
 from app.crud import rechte as crud
 from app.db.deps import get_db
 from app.schemas.benutzer import RechtInfo, RolleAendern, RolleAnlegen, RolleRead
+from app.schemas.antwort import Erfolg
 
 router = APIRouter(
     prefix="/rollen",
@@ -46,10 +47,10 @@ def aendern(rolle_id: int, daten: RolleAendern, db: Session = Depends(get_db)):
         raise _fehler(e)
 
 
-@router.delete("/{rolle_id}")
+@router.delete("/{rolle_id}", response_model=Erfolg)
 def loeschen(rolle_id: int, db: Session = Depends(get_db)):
     try:
         crud.rolle_loeschen(db, rolle_id)
     except (LookupError, ValueError) as e:
         raise _fehler(e)
-    return {"success": True}
+    return Erfolg()

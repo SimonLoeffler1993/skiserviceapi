@@ -125,6 +125,12 @@ class AnmeldeAntwort(BaseModel):
     geraet: IchGeraet
 
 
+class BedienerAbmeldenAntwort(BaseModel):
+    success: bool = True
+    # True, wenn mit dem Bediener auch die persönliche Gerätesitzung endete
+    geraet_abgemeldet: bool
+
+
 class Kachel(BaseModel):
     id: int
     anzeigename: str

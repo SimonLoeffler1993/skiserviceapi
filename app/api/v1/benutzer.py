@@ -5,6 +5,7 @@ from app.core.zugriff import Zugriff, recht
 from app.crud import benutzer as crud
 from app.db.deps import get_db
 from app.schemas.benutzer import BenutzerAendern, BenutzerAnlegen, BenutzerRead, OidcUebernehmen, PasswortSetzen
+from app.schemas.antwort import Erfolg
 
 router = APIRouter(
     prefix="/benutzer",
@@ -66,7 +67,7 @@ def oidc_uebernehmen(benutzer_id: int, daten: OidcUebernehmen, db: Session = Dep
     return _ausfuehren(crud.oidc_uebernehmen, db, benutzer_id, daten.von_benutzer_id)
 
 
-@router.delete("/{benutzer_id}")
+@router.delete("/{benutzer_id}", response_model=Erfolg)
 def loeschen(benutzer_id: int, zugriff: Zugriff = Depends(recht("benutzer.verwalten")), db: Session = Depends(get_db)):
     try:
         crud.loeschen(db, benutzer_id, zugriff.benutzer.id if zugriff.benutzer else None)
@@ -74,4 +75,4 @@ def loeschen(benutzer_id: int, zugriff: Zugriff = Depends(recht("benutzer.verwal
         raise HTTPException(status_code=404, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    return {"success": True}
+    return Erfolg()

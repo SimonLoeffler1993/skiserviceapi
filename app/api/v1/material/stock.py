@@ -73,4 +73,4 @@ def loesche_skistock(stock_id: int, db: Session = Depends(get_db)):
         crud_materialstock.loesche_skistock(db, _stock_oder_404(db, stock_id))
     except MaterialKonflikt as e:
         raise HTTPException(status_code=409, detail=str(e))
-    return {"success": True}
+    return Erfolg()

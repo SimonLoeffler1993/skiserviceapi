@@ -126,7 +126,7 @@ def loesche_ski_service(service_id: int, db: Session = Depends(get_db)):
     Löscht einen Service am Leihski.
     """
     materialerloes.loesche_service(db, _service_oder_404(db, service_id))
-    return {"success": True}
+    return Erfolg()
 
 @router.patch("/eigen/{ski_id}/ausgemustert", response_model=EigenSkiRead)
 def ausmustern_eigen_ski(ski_id: int, daten: Ausmustern, db: Session = Depends(get_db)):
@@ -144,7 +144,7 @@ def loesche_eigen_ski(ski_id: int, db: Session = Depends(get_db)):
         crud_materialski.loesche_eigen_ski(db, _ski_oder_404(db, ski_id))
     except MaterialKonflikt as e:
         _fehler(e)
-    return {"success": True}
+    return Erfolg()
 
 
 # --- Hersteller ---
@@ -189,7 +189,7 @@ def loesche_hersteller(hersteller_id: int, db: Session = Depends(get_db)):
         crud_materialski.loesche_hersteller(db, hersteller)
     except MaterialKonflikt as e:
         _fehler(e)
-    return {"success": True}
+    return Erfolg()
 
 
 # --- Skiart ---
@@ -237,7 +237,7 @@ def loesche_skiart(art_id: int, db: Session = Depends(get_db)):
         crud_materialski.loesche_skiart(db, art)
     except MaterialKonflikt as e:
         _fehler(e)
-    return {"success": True}
+    return Erfolg()
 
 
 # --- Modelle ---
@@ -282,4 +282,4 @@ def loesche_ski_modell(modell_id: int, db: Session = Depends(get_db)):
         crud_materialski.loesche_ski_modell(db, modell)
     except MaterialKonflikt as e:
         _fehler(e)
-    return {"success": True}
+    return Erfolg()

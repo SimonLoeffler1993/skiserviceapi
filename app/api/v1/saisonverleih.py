@@ -14,6 +14,7 @@ from app.services.verleih_benachrichtigung import abhol_mail_mit_status, abhol_m
 from app.schemas.quittung import BezahltSetzen
 from app.schemas.scanner import ScannerWebSocketMessage
 from app.utils.skiscannerguimanager import scanner_gui_manager
+from app.schemas.antwort import Erfolg
 
 router = APIRouter(
     prefix="/saisonverleih",
@@ -197,7 +198,7 @@ def aendere_saisonverleih(saisonverleih_id: int, daten: SaisonVerleihUpdate, db:
         raise HTTPException(status_code=400, detail=str(e))
 
 
-@router.delete("/{saisonverleih_id}", dependencies=[Depends(recht("verleih.loeschen"))])
+@router.delete("/{saisonverleih_id}", response_model=Erfolg, dependencies=[Depends(recht("verleih.loeschen"))])
 def loesche_saisonverleih(saisonverleih_id: int, db: Session = Depends(get_db)):
     """
     Löscht einen Verleih mit allem Material. Bezahlte Verleihe können nicht gelöscht werden.
@@ -207,7 +208,7 @@ def loesche_saisonverleih(saisonverleih_id: int, db: Session = Depends(get_db)):
             raise HTTPException(status_code=404, detail="Saisonverleih nicht gefunden")
     except crud_saisonverleih.VerleihGesperrt as e:
         raise HTTPException(status_code=409, detail=str(e))
-    return {"success": True}
+    return Erfolg()
 
 
 @router.post("/{saisonverleih_id}/material", response_model=SaisonVerleihRead)
