@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 
 from app.core import sicherheit
 from app.models.benutzer import Benutzer
+from app.schemas.benutzer import OidcTestInfo
 from app.services import einstellungen
 
 logger = logging.getLogger(__name__)
@@ -509,14 +510,14 @@ def _geraet_abschliessen(db: Session, geraet: dict, identitaet: Identitaet, clai
     return {"geraet_angemeldet": "1"}
 
 
-def testen() -> dict:
+def testen() -> OidcTestInfo:
     """Für „Verbindung testen“ im Center."""
     _konfiguration_pruefen()
     cache_leeren()
     dokument = discovery()
-    return {
-        "anbieter": anbieter().name,
-        "issuer": dokument["issuer"],
-        "authorization_endpoint": dokument["authorization_endpoint"],
-        "redirect_uri": redirect_uri(),
-    }
+    return OidcTestInfo(
+        anbieter=anbieter().name,
+        issuer=dokument["issuer"],
+        authorization_endpoint=dokument["authorization_endpoint"],
+        redirect_uri=redirect_uri(),
+    )

@@ -6,20 +6,20 @@ from sqlalchemy.orm import Session
 from app.core import sicherheit
 from app.models.benutzer import Bedienersitzung, Benutzer
 from app.models.rechte import BenutzerGruppe
-from app.schemas.benutzer import BenutzerAendern, BenutzerAnlegen
+from app.schemas.benutzer import BenutzerAendern, BenutzerAnlegen, BenutzerRead
 from app.crud import rechte as crud_rechte
 from app.services import anmeldung, ereignisse
 
 
-def benutzer_read(db: Session, benutzer: Benutzer) -> dict:
-    return {
-        **anmeldung.ich_benutzer(db, benutzer),
-        "aktiv": bool(benutzer.Aktiv),
-        "freigabe_ausstehend": bool(benutzer.Freigabe_Ausstehend),
-        "gesperrt_bis": benutzer.Gesperrt_Bis if benutzer.Gesperrt_Bis and benutzer.Gesperrt_Bis > datetime.now() else None,
-        "angelegt_am": benutzer.Angelegt_Am,
-        "letzte_anmeldung": benutzer.Letzte_Anmeldung,
-    }
+def benutzer_read(db: Session, benutzer: Benutzer) -> BenutzerRead:
+    return BenutzerRead(
+        **dict(anmeldung.ich_benutzer(db, benutzer)),
+        aktiv=bool(benutzer.Aktiv),
+        freigabe_ausstehend=bool(benutzer.Freigabe_Ausstehend),
+        gesperrt_bis=benutzer.Gesperrt_Bis if benutzer.Gesperrt_Bis and benutzer.Gesperrt_Bis > datetime.now() else None,
+        angelegt_am=benutzer.Angelegt_Am,
+        letzte_anmeldung=benutzer.Letzte_Anmeldung,
+    )
 
 
 def liste(db: Session) -> list[Benutzer]:

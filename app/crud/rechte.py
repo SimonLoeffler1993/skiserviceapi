@@ -15,6 +15,7 @@ from app.core.rechte import (ADMIN_GRUPPE, ALLE_RECHTE, GERAET_ANMELDEN, MITARBE
                              ROLLE_GERAET_ANMELDEN, SYSTEMROLLE, VERWALTUNGSRECHT)
 from app.models.benutzer import Benutzer
 from app.models.rechte import BenutzerGruppe, Gruppe, GruppeRolle, Rolle, RolleRecht
+from app.schemas.benutzer import GruppeKurz, GruppeRead, RolleKurz, RolleRead
 from app.services import ereignisse
 
 logger = logging.getLogger(__name__)
@@ -95,10 +96,10 @@ def rechte_liste(rechte: frozenset[str]) -> list[str]:
     return sorted(r for r in rechte if r in RECHTE)
 
 
-def gruppen_von(benutzer: Benutzer, db: Session) -> list[dict]:
+def gruppen_von(benutzer: Benutzer, db: Session) -> list[GruppeKurz]:
     namen = {g.ID: g.Name for g in db.query(Gruppe.ID, Gruppe.Name).all()}
-    return sorted(({"id": m.Gruppe_ID, "name": namen.get(m.Gruppe_ID, "?"), "quelle": m.Quelle}
-                   for m in benutzer.mitgliedschaften), key=lambda g: g["name"].lower())
+    return sorted((GruppeKurz(id=m.Gruppe_ID, name=namen.get(m.Gruppe_ID, "?"), quelle=m.Quelle)
+                   for m in benutzer.mitgliedschaften), key=lambda g: g.name.lower())
 
 
 # --- Notzugang -------------------------------------------------------------------
@@ -186,13 +187,13 @@ def _rechte_pruefen(rechte: list[str]) -> list[str]:
     return sorted(set(rechte))
 
 
-def rolle_read(db: Session, rolle: Rolle) -> dict:
+def rolle_read(db: Session, rolle: Rolle) -> RolleRead:
     gruppen = db.query(func.count(GruppeRolle.Gruppe_ID)).filter(GruppeRolle.Rolle_ID == rolle.ID).scalar()
     rechte = frozenset(r.Recht for r in rolle.rechte)
-    return {
-        "id": rolle.ID, "name": rolle.Name, "beschreibung": rolle.Beschreibung, "system": bool(rolle.System),
-        "rechte": rechte_liste(rechte), "anzahl_gruppen": gruppen,
-    }
+    return RolleRead(
+        id=rolle.ID, name=rolle.Name, beschreibung=rolle.Beschreibung, system=bool(rolle.System),
+        rechte=rechte_liste(rechte), anzahl_gruppen=gruppen,
+    )
 
 
 def rollen(db: Session) -> list[Rolle]:
@@ -263,15 +264,15 @@ def rolle_loeschen(db: Session, rolle_id: int) -> None:
 
 # --- Gruppen -------------------------------------------------------------------------
 
-def gruppe_read(db: Session, gruppe: Gruppe) -> dict:
+def gruppe_read(db: Session, gruppe: Gruppe) -> GruppeRead:
     mitglieder = db.query(func.count(BenutzerGruppe.Benutzer_ID)).filter(BenutzerGruppe.Gruppe_ID == gruppe.ID).scalar()
-    return {
-        "id": gruppe.ID, "name": gruppe.Name, "beschreibung": gruppe.Beschreibung, "oidc_gruppe": gruppe.Oidc_Gruppe,
-        "rollen": [{"id": r.ID, "name": r.Name, "system": bool(r.System)} for r in sorted(gruppe.rollen, key=lambda r: r.Name)],
-        "anzahl_mitglieder": mitglieder,
-        "gast": bool(gruppe.Gast),
-        "lesen": bool(gruppe.Lesen),
-    }
+    return GruppeRead(
+        id=gruppe.ID, name=gruppe.Name, beschreibung=gruppe.Beschreibung, oidc_gruppe=gruppe.Oidc_Gruppe,
+        rollen=[RolleKurz(id=r.ID, name=r.Name, system=bool(r.System)) for r in sorted(gruppe.rollen, key=lambda r: r.Name)],
+        anzahl_mitglieder=mitglieder,
+        gast=bool(gruppe.Gast),
+        lesen=bool(gruppe.Lesen),
+    )
 
 
 def gruppen(db: Session) -> list[Gruppe]:

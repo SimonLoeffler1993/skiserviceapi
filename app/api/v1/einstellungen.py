@@ -107,4 +107,4 @@ def teste_oidc():
         info = oidc.testen()
     except oidc.OidcFehler as e:
         return TestErgebnis(success=False, message=e.text)
-    return TestErgebnis(success=True, message=f"Verbunden mit {info['anbieter']} ({info['issuer']}).", data=info)
+    return TestErgebnis(success=True, message=f"Verbunden mit {info.anbieter} ({info.issuer}).", data=info)
