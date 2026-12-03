@@ -8,7 +8,7 @@ from app.models.saisonverleih import SkiSaisonverleihPreise, SaisonVerleih, Sais
 from app.models.materialski import EigenSki
 from app.models.materialschuh import EigenSchuh
 from app.models.materialstock import Skistock
-from app.schemas.saisonverleih import SaisonVerleihCreate, VerleihAnlegenErgebnis, SaisonVerleihPreisBase, SaisonVerleihUpdate, SaisonVerleihMaterialBase, SaisonVerleihMaterialUpdate
+from app.schemas.saisonverleih import SaisonVerleihCreate, VerleihAnlegenErgebnis, VerleihBelegung, SaisonVerleihPreisBase, SaisonVerleihUpdate, SaisonVerleihMaterialBase, SaisonVerleihMaterialUpdate
 from app.crud import saison as crud_saison
 from app.crud.kunde import kunde_name_bedingungen
 from app.utils.skiEttiket import SkiEttiket
@@ -109,7 +109,7 @@ def finde_belegungen(
         skinr: Optional[str] = None,
         schuhnr: Optional[int] = None,
         ausser_id: Optional[int] = None,
-    ) -> list[dict]:
+    ) -> list[VerleihBelegung]:
     """
     Sucht Verleihe, in denen der Ski bzw. Schuh im Zeitraum von-bis bereits verliehen ist.
     - Tagesverleih: Zeiträume überschneiden sich
@@ -161,24 +161,24 @@ def finde_belegungen(
                     continue
                 gesehen.add((verleih.ID, art))
                 kunde = verleih.Kunde
-                belegungen.append({
-                    "ID": verleih.ID,
-                    "Name": verleih.Name,
-                    "Art": verleih.Art,
-                    "Start_Am": verleih.Start_Am,
-                    "Ende_Am": verleih.Ende_Am,
-                    "Kunde": f"{kunde.Vorname or ''} {kunde.Nachname or ''}".strip() if kunde else "Unbekannt",
-                    "Material": art,
-                })
+                belegungen.append(VerleihBelegung(
+                    ID=verleih.ID,
+                    Name=verleih.Name,
+                    Art=verleih.Art,
+                    Start_Am=verleih.Start_Am,
+                    Ende_Am=verleih.Ende_Am,
+                    Kunde=f"{kunde.Vorname or ''} {kunde.Nachname or ''}".strip() if kunde else "Unbekannt",
+                    Material=art,
+                ))
     return belegungen
 
 
-def belegung_text(belegung: dict) -> str:
-    if belegung["Art"] == "tag":
-        zeitraum = f"{belegung['Start_Am']:%d.%m.}–{belegung['Ende_Am']:%d.%m.%Y}"
+def belegung_text(belegung: VerleihBelegung) -> str:
+    if belegung.Art == "tag":
+        zeitraum = f"{belegung.Start_Am:%d.%m.}–{belegung.Ende_Am:%d.%m.%Y}"
     else:
         zeitraum = "Saisonverleih"
-    return f"{belegung['Material']} ist bereits verliehen: {belegung['Name']} ({zeitraum}, {belegung['Kunde']})"
+    return f"{belegung.Material} ist bereits verliehen: {belegung.Name} ({zeitraum}, {belegung.Kunde})"
 
 
 def belegung_fehler(
