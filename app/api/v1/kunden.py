@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.db.session import SessionLocal
 from app.db.deps import get_db
-from app.schemas.kunde import KundenListe, SkiKundeOut, SkiKundeSpeichern
+from app.schemas.kunde import KundeErfasstErgebnis, KundeGespeichertErgebnis, KundenListe, SkiKundeOut, SkiKundeSpeichern
 from app.schemas.kundehistorie import KundeHistorie
 from app.crud import kunde as crud_kunde
 from app.crud import saisonverleih as crud_saisonverleih
@@ -52,7 +52,7 @@ def kunden_liste(
     """Alle Kunden seitenweise, die Suche grenzt die Liste optional ein."""
     suche = (suche or "").strip() or None
     eintraege, gesamt = crud_kunde.kunden_liste(db, seite, pro_seite, suche, sortierung)
-    return {"eintraege": eintraege, "gesamt": gesamt, "seite": seite, "pro_seite": pro_seite}
+    return KundenListe(eintraege=eintraege, gesamt=gesamt, seite=seite, pro_seite=pro_seite)
 
 # Muss vor /{kunde_id} stehen, sonst wird "letzte" als ID gelesen
 @router.get("/letzte", response_model=list[SkiKundeOut], dependencies=[Depends(angemeldet)])
@@ -80,13 +80,9 @@ def get_historie(kunde_id: int, db: Session = Depends(get_db)):
     verleihe = crud_saisonverleih.verleihe_kunde(db, kunde_id)
     # Quittungen haben keinen Kunden, sie hängen am Auftrag bzw. Verleih
     quittung_ids = {a.quittung_id for a in auftraege if a.quittung_id} | {v.QuittungID for v in verleihe if v.QuittungID}
-    return {
-        "auftraege": auftraege,
-        "verleihe": verleihe,
-        "quittungen": quittungen_nach_ids(db, quittung_ids),
-    }
+    return KundeHistorie(auftraege=auftraege, verleihe=verleihe, quittungen=quittungen_nach_ids(db, quittung_ids))
 
-@router.put("/{kunde_id}", dependencies=[Depends(geraet_oder_angemeldet("terminal", "kunden.bearbeiten"))])
+@router.put("/{kunde_id}", response_model=KundeGespeichertErgebnis, dependencies=[Depends(geraet_oder_angemeldet("terminal", "kunden.bearbeiten"))])
 async def update_kunde(kunde_id: int, kunde: SkiKundeSpeichern, db: Session = Depends(get_db)):
     existing_kunde = crud_kunde.get_kunde(db, kunde_id)
     if not existing_kunde:
@@ -98,7 +94,7 @@ async def update_kunde(kunde_id: int, kunde: SkiKundeSpeichern, db: Session = De
         db.rollback()
         raise HTTPException(status_code=400, detail="PLZ nicht gefunden")
 
-@router.post("/erfassen", dependencies=[Depends(geraet_oder_angemeldet("terminal", "kunden.anlegen"))])
+@router.post("/erfassen", response_model=KundeErfasstErgebnis, dependencies=[Depends(geraet_oder_angemeldet("terminal", "kunden.anlegen"))])
 async def erfassen_kunde(kunde: SkiKundeSpeichern, db: Session = Depends(get_db)):
     return crud_kunde.erfassen_kunde(db, kunde)
 

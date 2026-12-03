@@ -10,7 +10,8 @@ from app.db.deps import get_db
 from app.crud import quittung as crud_quittung
 from app.crud import saisonverleih as crud_saisonverleih
 from app.crud import skiservice as crud_skiservice
-from app.schemas.quittung import QuittungListeEintrag, QuittungNurExtern, QuittungRead, QuittungOutSchema
+from app.schemas.quittung import LexwareBelegSeite, LexwareBezahlstatus, QuittungListeEintrag, QuittungNurExtern, QuittungRead, QuittungOutSchema
+from app.schemas.antwort import ZuweisungErgebnis
 from app.utils.lexware import LexwareAPI
 from app.services import einstellungen
 from app.services. quittung import QuittungsService, quittung_pdf, quittungen_liste
@@ -30,7 +31,7 @@ router = APIRouter(
 lexware_api = LexwareAPI()
 logger = logging.getLogger(__name__)
 
-@router.get("/lexware/belege")
+@router.get("/lexware/belege", response_model=LexwareBelegSeite, response_model_exclude_unset=True)
 async def get_lexware_belege(
         page: Optional[int] = Query(default=0, description="Seitenzahl für die Paginierung der Belege von Lexware, beginnend bei 0")
     ):
@@ -42,19 +43,17 @@ async def get_lexware_belege(
         if page is None:
             page = 0
 
-        belege_data = lexware_api.get_belege(page=page)
-        return belege_data
+        return LexwareBelegSeite.model_validate(lexware_api.get_belege(page=page))
     except httpx.HTTPStatusError as e:
         raise HTTPException(status_code=e.response.status_code, detail=str(e))
 
-@router.get("/lexware/{lex_quittung_id}")
+@router.get("/lexware/{lex_quittung_id}", response_model=LexwareBezahlstatus, response_model_exclude_unset=True)
 async def get_lexware_quittung(lex_quittung_id: str):
     """
     Holt den Bezahlstatus einer Quittung von Lexoffice anhand der Quittungs-ID.
     """
     try:
-        quittung_data = lexware_api.get_bezahlstatus(lex_quittung_id)
-        return quittung_data
+        return LexwareBezahlstatus.model_validate(lexware_api.get_bezahlstatus(lex_quittung_id))
     except httpx.HTTPStatusError as e:
         raise HTTPException(status_code=e.response.status_code, detail=str(e))
     
@@ -204,7 +203,7 @@ async def get_quittung_json(quittung_id: int, db: Session = Depends(get_db)):
     except httpx.HTTPStatusError as e:
         raise HTTPException(status_code=e.response.status_code, detail=str(e))
 
-@router.post("/quittung/nurextern", dependencies=[Depends(recht("quittungen.verwalten"))])
+@router.post("/quittung/nurextern", response_model=ZuweisungErgebnis, dependencies=[Depends(recht("quittungen.verwalten"))])
 def create_quittung_nur_extern(quittung_data: QuittungNurExtern, db: Session = Depends(get_db)):
     """
     Weist einem Saisonverleih oder einem Skiservice-Auftrag einen externen Lexware-Beleg als Quittung zu.
@@ -218,7 +217,7 @@ def create_quittung_nur_extern(quittung_data: QuittungNurExtern, db: Session = D
         bisher = _manuelle_quittung(db, bisher_id)
         bisher.LexID = quittung_data.LexOfficeID
         db.commit()
-        return {"erfolgreich": True, "quittung_id": bisher.ID}
+        return ZuweisungErgebnis(erfolgreich=True, quittung_id=bisher.ID)
 
     try:
         neuExQuittung = crud_quittung.create_NurExtern_quittung(db, lexoffice_id=quittung_data.LexOfficeID)
@@ -232,7 +231,7 @@ def create_quittung_nur_extern(quittung_data: QuittungNurExtern, db: Session = D
         ziel.quittung_id = neuExQuittung.ID
     db.commit()
 
-    return {"erfolgreich": True, "quittung_id": neuExQuittung.ID}
+    return ZuweisungErgebnis(erfolgreich=True, quittung_id=neuExQuittung.ID)
 
 
 def _quittung_ziel(db: Session, saisonverleih_id: Optional[int], auftrag_id: Optional[int]):
@@ -260,7 +259,7 @@ def _manuelle_quittung(db: Session, quittung_id: int):
     return quittung
 
 
-@router.delete("/quittung/zuweisung", dependencies=[Depends(recht("quittungen.verwalten"))])
+@router.delete("/quittung/zuweisung", response_model=ZuweisungErgebnis, response_model_exclude_none=True, dependencies=[Depends(recht("quittungen.verwalten"))])
 def hebe_zuweisung_auf(
         SaisonverleihID: Optional[int] = Query(default=None),
         AuftragID: Optional[int] = Query(default=None),
@@ -284,5 +283,5 @@ def hebe_zuweisung_auf(
     if not crud_quittung.quittung_verwendet(db, quittung.ID):
         db.delete(quittung)
     db.commit()
-    return {"erfolgreich": True}
+    return ZuweisungErgebnis(erfolgreich=True)
 

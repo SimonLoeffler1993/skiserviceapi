@@ -62,7 +62,7 @@ def uebernehmen(checkin_id: str, db: Session = Depends(get_db)):
         raise HTTPException(status_code=409, detail=str(fehler))
     except checkin_service.KundeNichtAngelegt:
         raise HTTPException(status_code=500, detail="Der Kunde konnte nicht angelegt werden.")
-    return {"kunde": ergebnis.kunde, "warnung": ergebnis.warnung}
+    return CheckinUebernommen(kunde=ergebnis.kunde, warnung=ergebnis.warnung)
 
 
 @router.delete("/{checkin_id}", response_model=Erfolg, dependencies=[Depends(recht("kunden.anlegen"))])

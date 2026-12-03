@@ -45,6 +45,17 @@ class SkiKundeOut(SkiKundeBasis):
     Ort: OrtOut | None = None
 
 
+class KundeErfasstErgebnis(BaseModel):
+    success: bool
+    # ID des neuen Kunden, None bei einem Datenbankfehler
+    id: int | None = None
+
+
+class KundeGespeichertErgebnis(BaseModel):
+    success: bool
+    kunde: SkiKundeOut | None = None
+
+
 class KundenListe(BaseModel):
     """Eine Seite der Kundenliste, gesamt zählt alle Treffer über alle Seiten."""
     eintraege: list[SkiKundeOut]
