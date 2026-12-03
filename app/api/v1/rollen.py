@@ -23,7 +23,7 @@ def _fehler(e: Exception) -> HTTPException:
 @router.get("/rechte", response_model=list[RechtInfo])
 def rechte_katalog():
     """Alle Rechte, die einer Rolle gegeben werden können, in fester Reihenfolge nach Bereich."""
-    return [{"recht": r, "bereich": bereich, "bezeichnung": text} for r, (bereich, text) in RECHTE.items()]
+    return [RechtInfo(recht=r, bereich=bereich, bezeichnung=text) for r, (bereich, text) in RECHTE.items()]
 
 
 @router.get("/", response_model=list[RolleRead])

@@ -1,7 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Query
 from app.core.zugriff import pruefe_recht, recht
 from fastapi.concurrency import run_in_threadpool
-from fastapi.encoders import jsonable_encoder
 from sqlalchemy.orm import Session
 from typing import Literal, Optional
 
@@ -9,7 +8,7 @@ from app.db.deps import get_db
 from app.crud import skiservice as crud_skiservice
 from app.crud import skiservicepreis as crud_skiservicepreis
 
-from app.schemas.skiservice import AuftragSchema, AuftragSkiFertigSchema, AuftragCreateSchema, SkiBindungFertigSchema, AuftragUpdateSchema, AuftragAbgeholtSetzen, SkiCreateSchema, SkiUpdateSchema
+from app.schemas.skiservice import AuftragMitMail, AuftragSchema, BindungFertigAntwort, AuftragSkiFertigSchema, AuftragCreateSchema, SkiBindungFertigSchema, AuftragUpdateSchema, AuftragAbgeholtSetzen, SkiCreateSchema, SkiUpdateSchema
 from app.schemas.scanner import ScannerRead, TriggerStatus, ScannerWebSocketMessage
 from app.schemas.mailstatus import MailStatus
 from app.schemas.skiservicepreise import SkiServicePreiseBase, SkiServicePreiseSchema
@@ -74,7 +73,7 @@ async def _fertig_mail(db: Session, auftrag, auftragSchema: AuftragSchema) -> tu
     return None, ""
 
 
-@router.post("/skifertig", dependencies=[Depends(recht("skiservice.status"))])
+@router.post("/skifertig", response_model=AuftragMitMail, dependencies=[Depends(recht("skiservice.status"))])
 async def skifertig(AuftragSkiFertig: AuftragSkiFertigSchema, db: Session = Depends(get_db)):
     """
     Endpoint, der aufgerufen wird, wenn ein Ski fertig bearbeitet ist.
@@ -115,10 +114,10 @@ async def skifertig(AuftragSkiFertig: AuftragSkiFertigSchema, db: Session = Depe
         mail=mail,
     ))
 
-    # Auftrag wie bisher, ergänzt um das Ergebnis der Mail
-    return {**jsonable_encoder(auftrag), "mail": mail}
+    # Auftrag, ergänzt um das Ergebnis der Mail
+    return AuftragMitMail(**dict(auftragSchema), mail=mail)
 
-@router.post("/bindungfertig", dependencies=[Depends(recht("skiservice.status"))])
+@router.post("/bindungfertig", response_model=BindungFertigAntwort, dependencies=[Depends(recht("skiservice.status"))])
 async def bindungfertig(SkisChecked: SkiBindungFertigSchema, db: Session = Depends(get_db)):
     """
     Endpunkt der eine Bindung auf geprüft setzt
@@ -151,7 +150,7 @@ async def bindungfertig(SkisChecked: SkiBindungFertigSchema, db: Session = Depen
             mail=mail,
         ))
 
-    return {"success": True, "mail": antwort_mail}
+    return BindungFertigAntwort(mail=antwort_mail)
 
 @router.get("/preise", response_model=list[SkiServicePreiseSchema])
 async def get_preise(db: Session = Depends(get_db)):

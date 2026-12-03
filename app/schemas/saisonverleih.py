@@ -168,6 +168,13 @@ class SaisonVerleihRead(SaisonVerleihBase):
     #     from_attributes = True
 
 
+class VerleihAnlegenErgebnis(BaseModel):
+    success: bool
+    # Bei Erfolg der neue Verleih, sonst None und error enthält den Grund
+    data: SaisonVerleihRead | None = None
+    error: str | None = None
+
+
 class SaisonVerleihMitMail(SaisonVerleihRead):
     """Verleih nach einer Bindungsprüfung, mit dem Ergebnis der Abhol-Mail."""
     mail: MailStatus = None

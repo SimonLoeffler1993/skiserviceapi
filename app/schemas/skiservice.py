@@ -4,6 +4,7 @@ from typing import Optional
 from decimal import Decimal
 
 from app.schemas.kunde import SkiKundeOut
+from app.schemas.mailstatus import MailStatus
 from app.schemas.bindungsdaten import BindungsdatenBase, BindungsdatenRead
 
 
@@ -126,3 +127,14 @@ class SkiUpdateSchema(BaseModel):
     # Leere Werte bzw. null entfernen die Bindungsdaten
     bindungsdaten: Optional[BindungsdatenBase] = None
     vorlage_id: Optional[int] = None
+
+
+class AuftragMitMail(AuftragSchema):
+    """Auftrag nach dem Fertigstellen, mit dem Ergebnis der Fertig-Mail."""
+    mail: MailStatus = None
+
+
+class BindungFertigAntwort(BaseModel):
+    success: bool = True
+    # Fertig-Mail, falls sie durch die Bindungsprüfung fällig wurde (Einstellung "Service + Bindung")
+    mail: MailStatus = None

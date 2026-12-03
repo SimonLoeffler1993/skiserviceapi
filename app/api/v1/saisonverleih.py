@@ -6,7 +6,7 @@ from datetime import date
 
 from app.db.deps import get_db
 from app.crud import saisonverleih as crud_saisonverleih
-from app.schemas.saisonverleih import VerleihBelegung, SaisonVerleihPreisBase, SaisonVerleihPreisRead, SaisonVerleihPreiseListe, SaisonVerleihRead, SaisonVerleihMitMail, SaisonVerleihCreate, SaisonVerleihUpdate, SaisonVerleihMaterialBase, SaisonVerleihMaterialUpdate, VerleihStatusAenderung, BindungGeprueftAnfrage, VerleihBenachrichtigtAenderung, VerleihBenachrichtigenAnfrage
+from app.schemas.saisonverleih import VerleihBelegung, SaisonVerleihPreisBase, SaisonVerleihPreisRead, SaisonVerleihPreiseListe, SaisonVerleihRead, SaisonVerleihMitMail, SaisonVerleihCreate, VerleihAnlegenErgebnis, SaisonVerleihUpdate, SaisonVerleihMaterialBase, SaisonVerleihMaterialUpdate, VerleihStatusAenderung, BindungGeprueftAnfrage, VerleihBenachrichtigtAenderung, VerleihBenachrichtigenAnfrage
 from app.utils import skipdf
 from app.utils.mail import sendeVerleihMail
 from app.services.bezahlstatus import verleih_bezahlt_setzen
@@ -38,17 +38,13 @@ async def erstelle_saisonverleihpreis(preis: SaisonVerleihPreisBase, db: Session
     ergebnis = crud_saisonverleih.create_saisonverleihpreis(db, preis)
     return ergebnis
 
-@router.post("/neu", dependencies=[Depends(recht("verleih.anlegen"))])
+@router.post("/neu", response_model=VerleihAnlegenErgebnis, dependencies=[Depends(recht("verleih.anlegen"))])
 async def erstelle_saisonverleih(saisonverleih: SaisonVerleihCreate, db: Session = Depends(get_db)):
     """
     Erstellt einen neuen Saisonverleih.
     """
 
-    ergebnis = crud_saisonverleih.create_saisonverleih(db, saisonverleih)
-    if ergebnis["success"]:
-        # Über das Lese-Schema ausgeben, damit auch Tage und Bezeichnung enthalten sind
-        ergebnis["data"] = SaisonVerleihRead.model_validate(ergebnis["data"])
-    return ergebnis
+    return crud_saisonverleih.create_saisonverleih(db, saisonverleih)
 
 # TODO Route für alle Daten aufeinmal abrufen
 @router.get("/", response_model=list[SaisonVerleihRead])
