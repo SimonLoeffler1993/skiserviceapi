@@ -95,7 +95,7 @@ class SkiBindungFertigSchema(BaseModel):
 
 class AuftragCreateSchema(BaseModel):
     kunden_id: int
-    abhol_date: Optional[str] = None
+    abhol_date: Optional[str] = Field(default=None, max_length=10)
     skis: list[SkiCreateSchema]
 
 
@@ -106,7 +106,7 @@ class AuftragCreateSchema(BaseModel):
 class AuftragUpdateSchema(BaseModel):
     kunden_id: Optional[int] = None
     # TT.MM.JJJJ, leerer Text entfernt das Datum
-    abhol_date: Optional[str] = None
+    abhol_date: Optional[str] = Field(default=None, max_length=10)
     # Kunde von Hand benachrichtigt (z.B. angerufen), false nimmt das wieder zurück
     benachrichtigt: Optional[bool] = None
 

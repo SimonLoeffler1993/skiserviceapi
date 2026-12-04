@@ -80,7 +80,7 @@ class QuittungNurExtern(BaseModel):
     # Genau eines von beiden: Saisonverleih oder Skiservice-Auftrag
     SaisonverleihID: Optional[int] = None
     AuftragID: Optional[int] = None
-    LexOfficeID: str
+    LexOfficeID: str = Field(max_length=150)
     # Bestehende, von Hand zugewiesene Quittung durch diesen Beleg ersetzen
     ersetzen: bool = False
 

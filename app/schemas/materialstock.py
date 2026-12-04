@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 class SkiStockOut(BaseModel):
     ID: int
@@ -11,4 +11,4 @@ class SkiStockOut(BaseModel):
         from_attributes = True
 
 class SkiStockIn(BaseModel):
-    Bezeichnung: str
+    Bezeichnung: str = Field(max_length=100)
