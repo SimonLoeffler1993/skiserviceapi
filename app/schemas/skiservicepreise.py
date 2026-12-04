@@ -12,3 +12,10 @@ class SkiServicePreiseBase(BaseModel):
 class SkiServicePreiseSchema(SkiServicePreiseBase):
     id: int
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+
+class SkiServicePreisUpdate(BaseModel):
+    """Nachträgliches Ändern eines Service. Bindung wird nur über /bindungsservice gesetzt."""
+    model_config = ConfigDict(populate_by_name=True)
+
+    service: Optional[str] = Field(default=None, alias="Service", min_length=1, max_length=100)
+    preis: Optional[int] = Field(default=None, alias="Preis", ge=0)
