@@ -1,6 +1,8 @@
+from datetime import date
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import Response
 from app.core.zugriff import angemeldet, geraet_oder_angemeldet
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -13,6 +15,7 @@ from app.crud import kunde as crud_kunde
 from app.crud import saisonverleih as crud_saisonverleih
 from app.crud import skiservice as crud_skiservice
 from app.services import einstellungen
+from app.services import kundenbericht
 from app.services.quittung import quittungen_nach_ids
 
 router = APIRouter(
@@ -81,6 +84,38 @@ def get_historie(kunde_id: int, db: Session = Depends(get_db)):
     # Quittungen haben keinen Kunden, sie hängen am Auftrag bzw. Verleih
     quittung_ids = {a.quittung_id for a in auftraege if a.quittung_id} | {v.QuittungID for v in verleihe if v.QuittungID}
     return KundeHistorie(auftraege=auftraege, verleihe=verleihe, quittungen=quittungen_nach_ids(db, quittung_ids))
+
+_BERICHT_TYPEN = {
+    "pdf": "application/pdf",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+}
+
+@router.get(
+    "/{kunde_id}/bericht",
+    dependencies=[Depends(angemeldet)],
+    response_class=Response,
+    responses={200: {"content": {t: {} for t in _BERICHT_TYPEN.values()}, "description": "Bericht als Datei"}},
+)
+def get_bericht(
+    kunde_id: int,
+    format: Literal["pdf", "xlsx"] = Query("pdf"),
+    von: date | None = Query(None, description="Erledigt bzw. angenommen ab (inklusive)"),
+    bis: date | None = Query(None, description="Erledigt bzw. angenommen bis (inklusive)"),
+    db: Session = Depends(get_db),
+):
+    """Alle Skiservice-Aufträge des Kunden mit Leistungen und Anzahl je Service, als PDF oder Excel."""
+    kunde = crud_kunde.get_kunde(db, kunde_id)
+    if kunde is None:
+        raise HTTPException(status_code=404, detail="Kunde nicht gefunden")
+    if von and bis and von > bis:
+        raise HTTPException(status_code=422, detail="Das Von-Datum liegt nach dem Bis-Datum")
+    bericht = kundenbericht.erstelle(db, kunde, von, bis)
+    inhalt = kundenbericht.als_pdf(bericht) if format == "pdf" else kundenbericht.als_xlsx(bericht)
+    return Response(
+        content=inhalt,
+        media_type=_BERICHT_TYPEN[format],
+        headers={"Content-Disposition": f'attachment; filename="{kundenbericht.dateiname(bericht, format)}"'},
+    )
 
 @router.put("/{kunde_id}", response_model=KundeGespeichertErgebnis, dependencies=[Depends(geraet_oder_angemeldet("terminal", "kunden.bearbeiten"))])
 async def update_kunde(kunde_id: int, kunde: SkiKundeSpeichern, db: Session = Depends(get_db)):
