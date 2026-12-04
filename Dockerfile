@@ -2,8 +2,9 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
-# Systemabhängigkeiten installieren
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# Sicherheitsupdates des Basis-Images einspielen und Systemabhängigkeiten installieren
+RUN apt-get update && apt-get upgrade -y --no-install-recommends \
+    && apt-get install -y --no-install-recommends \
     libpango-1.0-0 \
     libpangoft2-1.0-0 \
     libharfbuzz-subset0 \
@@ -15,7 +16,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Abhängigkeiten installieren
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# pip und setuptools aus dem Basis-Image sind veraltet (CVEs)
+RUN pip install --no-cache-dir --upgrade "pip>=26.1.2" "setuptools>=84.1.0" \
+    && pip install --no-cache-dir -r requirements.txt
 
 # Anwendungscode kopieren
 COPY ./app ./app
