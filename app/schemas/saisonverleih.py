@@ -1,4 +1,4 @@
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, Field, model_validator
 from typing import Literal, Optional, List
 from datetime import date, datetime
 
@@ -14,14 +14,14 @@ from app.schemas.bindungsdaten import BindungsdatenBase, BindungsdatenRead
 
 # --- Saisonverleih-Material ---
 class SaisonVerleihMaterialBase(BaseModel):
-    skinr: Optional[str] = None
+    skinr: Optional[str] = Field(default=None, max_length=50)
     schuhnr: Optional[int] = None
     stockbez_ID: Optional[int] = None
     stocklaenge: Optional[int] = None
     Preis: float
     # Gewählter Preis aus der Preisliste, leer bei individuellem Preis
     Preis_ID: Optional[int] = None
-    SkiFahrerName: Optional[str] = None # Name der Person, die das Material fährt (kann vom Kunden abweichen)
+    SkiFahrerName: Optional[str] = Field(default=None, max_length=150) # Name der Person, die das Material fährt (kann vom Kunden abweichen)
     # Optional, leer bzw. null entfernt die Bindungsdaten
     bindungsdaten: Optional[BindungsdatenBase] = None
     # Aus "Letzte Daten abfragen" übernommener Datensatz, wird beim Speichern archiviert
@@ -44,13 +44,13 @@ class SaisonVerleihMaterialUpdate(BaseModel):
     # Nur gesetzte Felder werden geändert. bindungsdaten: null entfernt sie
     bindungsdaten: Optional[BindungsdatenBase] = None
     vorlage_id: Optional[int] = None
-    skinr: Optional[str] = None
+    skinr: Optional[str] = Field(default=None, max_length=50)
     schuhnr: Optional[int] = None
     stockbez_ID: Optional[int] = None
     stocklaenge: Optional[int] = None
     Preis: Optional[float] = None
     Preis_ID: Optional[int] = None
-    SkiFahrerName: Optional[str] = None
+    SkiFahrerName: Optional[str] = Field(default=None, max_length=150)
     # Ski bzw. Schuh bewusst übernehmen, obwohl sie schon verliehen sind
     trotz_belegung: bool = False
 
@@ -84,7 +84,7 @@ class SaisonVerleihBase(BaseModel):
     Bezahlt_Am: date | None = None
     Zurueck: bool | None = None
     Zurueck_Am: date | None = None
-    Bemerkung: str | None = None
+    Bemerkung: str | None = Field(default=None, max_length=500)
     Saison_ID: int | None = None
     Abgerechnet: int | None = None
     Start_Am: date | None = None
@@ -112,7 +112,7 @@ class SaisonVerleihCreate(SaisonVerleihBase):
 class SaisonVerleihUpdate(BaseModel):
     # Nur gesetzte Felder werden geändert
     Kunde_ID: int | None = None
-    Bemerkung: str | None = None
+    Bemerkung: str | None = Field(default=None, max_length=500)
     Art: Literal["saison", "tag"] | None = None
     Start_Am: date | None = None
     Ende_Am: date | None = None
@@ -182,7 +182,7 @@ class SaisonVerleihMitMail(SaisonVerleihRead):
 
 # --- Saisonverleih-Preis ---
 class SaisonVerleihPreisBase(BaseModel):
-    Bezeichnung: str
+    Bezeichnung: str = Field(max_length=50)
     Preis: float
     vonL: int | None = None
     bisL: int | None = None

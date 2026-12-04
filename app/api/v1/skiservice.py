@@ -11,7 +11,7 @@ from app.crud import skiservicepreis as crud_skiservicepreis
 from app.schemas.skiservice import AuftragMitMail, AuftragSchema, BindungFertigAntwort, AuftragSkiFertigSchema, AuftragCreateSchema, SkiBindungFertigSchema, AuftragUpdateSchema, AuftragAbgeholtSetzen, SkiCreateSchema, SkiUpdateSchema
 from app.schemas.scanner import ScannerRead, TriggerStatus, ScannerWebSocketMessage
 from app.schemas.mailstatus import MailStatus
-from app.schemas.skiservicepreise import SkiServicePreiseBase, SkiServicePreiseSchema
+from app.schemas.skiservicepreise import SkiServicePreiseBase, SkiServicePreiseSchema, SkiServicePreisUpdate
 
 from app.utils.skiscannerguimanager import scanner_gui_manager as scanner_manager
 from app.utils.mail import sendeFertigMail, skizusammenfassen
@@ -161,6 +161,28 @@ async def get_preise(db: Session = Depends(get_db)):
 async def create_preis(preis: SkiServicePreiseBase, db: Session = Depends(get_db)):
     new_preis = crud_skiservicepreis.create_ski_service_preis(db, preis)
     return new_preis
+
+@router.patch("/preise/{preis_id}", response_model=SkiServicePreiseSchema, dependencies=[Depends(recht("preise.verwalten"))])
+async def aendere_preis(preis_id: int, daten: SkiServicePreisUpdate, db: Session = Depends(get_db)):
+    """
+    Ändert Name und/oder Preis eines Service. Bestehende Aufträge behalten Name und Preis.
+    """
+    preis = crud_skiservicepreis.aendere_ski_service_preis(db, preis_id, daten)
+    if not preis:
+        raise HTTPException(status_code=404, detail="Service nicht gefunden")
+    return preis
+
+@router.delete("/preise/{preis_id}", response_model=Erfolg, dependencies=[Depends(recht("preise.verwalten"))])
+async def loesche_preis(preis_id: int, db: Session = Depends(get_db)):
+    """
+    Löscht einen Service. Der aktuelle Bindungsservice kann nicht gelöscht werden.
+    """
+    fehler = crud_skiservicepreis.loesche_ski_service_preis(db, preis_id)
+    if fehler == "nicht_gefunden":
+        raise HTTPException(status_code=404, detail="Service nicht gefunden")
+    if fehler == "bindung":
+        raise HTTPException(status_code=409, detail="Der Bindungsservice kann nicht gelöscht werden. Erst einen anderen Service als Bindungsservice festlegen.")
+    return Erfolg(success=True)
 
 @router.post("/neu", response_model=AuftragSchema, dependencies=[Depends(recht("skiservice.anlegen"))])
 async def erstelle_auftrag(auftrag: AuftragCreateSchema, hintergrundProzess: BackgroundTasks, db: Session = Depends(get_db)):

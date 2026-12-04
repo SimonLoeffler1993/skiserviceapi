@@ -40,7 +40,7 @@ class EigenSki(Base):
     Laenge: Mapped[Optional[int]] = mapped_column(Integer)
     VK: Mapped[Optional[float]] = mapped_column(Double)
     EK: Mapped[Optional[float]] = mapped_column(Double)
-    Saison: Mapped[Optional[str]] = mapped_column(String(20))
+    Saison: Mapped[Optional[str]] = mapped_column(String(50))
     SkiNr: Mapped[Optional[str]] = mapped_column(String(50), unique=True)
     # Ausgemustert: nicht mehr verleihbar, bleibt aber für bestehende Verleihe erhalten
     Ausgemustert: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")

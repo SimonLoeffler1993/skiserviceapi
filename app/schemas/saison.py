@@ -1,11 +1,11 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from datetime import date
 from typing import Optional
 
 class SaisonErstellen(BaseModel):
     Start: date
     Ende: date
-    Name: str
+    Name: str = Field(max_length=50)
     Verwendet: Optional[int] = 0
 
     class Config:

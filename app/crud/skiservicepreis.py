@@ -1,7 +1,9 @@
+from typing import Literal
+
 from sqlalchemy.orm import Session
 
 from app.models.skiservicepreise import SkiServicePreise
-from app.schemas.skiservicepreise import SkiServicePreiseBase
+from app.schemas.skiservicepreise import SkiServicePreiseBase, SkiServicePreisUpdate
 
 def get_ski_service_preise(db: Session):
     return db.query(SkiServicePreise).all()
@@ -39,3 +41,33 @@ def setze_bindungsservice(db: Session, bindungsserviceid: int):
     db.commit()
     db.refresh(neuerBindungsService)
     return neuerBindungsService
+
+def hole_ski_service_preis(db: Session, preis_id: int) -> SkiServicePreise | None:
+    return db.get(SkiServicePreise, preis_id)
+
+
+def aendere_ski_service_preis(db: Session, preis_id: int, daten: SkiServicePreisUpdate) -> SkiServicePreise | None:
+    """Ändert Name und/oder Preis. Bestehende Skis behalten ihre Kopie von Name und Preis."""
+    preis = hole_ski_service_preis(db, preis_id)
+    if not preis:
+        return None
+    werte = daten.model_dump(exclude_unset=True)
+    if werte.get("service") is not None:
+        preis.Service = werte["service"].strip()
+    if werte.get("preis") is not None:
+        preis.Preis = str(werte["preis"])
+    db.commit()
+    db.refresh(preis)
+    return preis
+
+
+def loesche_ski_service_preis(db: Session, preis_id: int) -> Literal["nicht_gefunden", "bindung"] | None:
+    """Löscht einen Service. Der aktuelle Bindungsservice bleibt, sonst fehlt der Bindungspreis."""
+    preis = hole_ski_service_preis(db, preis_id)
+    if not preis:
+        return "nicht_gefunden"
+    if preis.Bindung:
+        return "bindung"
+    db.delete(preis)
+    db.commit()
+    return None

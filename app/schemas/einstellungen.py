@@ -12,6 +12,8 @@ class EinstellungRead(BaseModel):
     beschreibung: str
     typ: str
     optionen: list[str]
+    # Höchstlänge bei Textwerten, None = unbegrenzt
+    max_laenge: Optional[int] = None
     # Bei Passwörtern immer None
     wert: Any = None
     # Ob ein Wert in der Datenbank gespeichert ist

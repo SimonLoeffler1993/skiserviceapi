@@ -63,6 +63,40 @@ def kuerze_text(draw, text: str, max_breite: int, schrift) -> str:
         text = text[:-1]
     return text.rstrip() + "…"
 
+def umbrechen(draw, text: str, max_breite: int, schrift) -> list[str]:
+    """
+    Text in Zeilen aufteilen, die höchstens max_breite breit sind.
+    Umgebrochen wird an Leerzeichen, vorhandene Zeilenumbrüche bleiben erhalten.
+    Ein einzelnes Wort, das allein zu breit ist, wird zeichenweise getrennt.
+    """
+    def passt(t: str) -> bool:
+        return draw.textlength(t, font=schrift) <= max_breite
+
+    zeilen: list[str] = []
+    for absatz in text.split("\n"):
+        aktuell = ""
+        for wort in absatz.split():
+            versuch = f"{aktuell} {wort}" if aktuell else wort
+            if passt(versuch):
+                aktuell = versuch
+                continue
+            if aktuell:
+                zeilen.append(aktuell)
+                aktuell = ""
+            # Zu langes Einzelwort zeichenweise trennen
+            while not passt(wort):
+                teil = wort[0]
+                for zeichen in wort[1:]:
+                    if not passt(teil + zeichen):
+                        break
+                    teil += zeichen
+                zeilen.append(teil)
+                wort = wort[len(teil):]
+            aktuell = wort
+        if aktuell:
+            zeilen.append(aktuell)
+    return zeilen
+
 # Warum 18px? vermutlich Weil 3mm Rand auf 300dpi = 18px
 # Diese wurden mit mehren Test herausgefunden
 def labelmm2px(hoehe, breite, randpx=18):
@@ -234,33 +268,28 @@ class SkiEttiket:
         logger.info("Auftrag Ettiket wird erstellt")
 
         labelpxhoehe, labelpxbreite = labelmm2px(ettiket_laenge, 62)
-        img = Image.new("RGB", (labelpxbreite, labelpxhoehe), "white")
-        draw = ImageDraw.Draw(img)
 
         font_name  = lade_schrift(48, fett=True)
         font_label = lade_schrift(48, fett=True)
 
         RAND = 8
-        Y = RAND +2 # laufende Y-Position
+        RAHMEN = 5
+        text_breite = labelpxbreite - 2 * RAND - 10
 
-        # --- Rahmen ---
-        draw.rectangle(
-            [(2, 2), (labelpxbreite - 3, labelpxhoehe - 3)],
-            outline="black",
-            width=5
-        )
+        # Hilfsbild nur zum Messen: die Höhe steht erst fest, wenn der Service-Text umgebrochen ist
+        messen = ImageDraw.Draw(Image.new("RGB", (1, 1)))
 
-        # --- 1. Name (zentriert, oben) ---
-        name_bbox = draw.textbbox((0, 0), name, font=font_name)
-        name_breite = name_bbox[2] - name_bbox[0]
-        name_hoehe  = name_bbox[3] - name_bbox[1]
-        name_x = (labelpxbreite - name_breite) // 2
-        draw.text((name_x, Y), name, fill="black", font=font_name)
-        Y += name_hoehe + 10
+        def mehrzeilig(text: str, schrift, abstand: int) -> list[tuple]:
+            """
+            Text umbrechen. Die Zeilen stehen im festen Zeilenabstand der Schrift untereinander,
+            nur die letzte wird wie eine einzelne Zeile gemessen. Alles darunter rutscht nach unten.
+            """
+            zeilen = umbrechen(messen, text, text_breite, schrift) or [""]
+            zeilenabstand = sum(schrift.getmetrics())
+            return [(z, schrift, 0, zeilenabstand) for z in zeilen[:-1]] + [(zeilen[-1], schrift, abstand, None)]
 
-        # --- 2. QR-Code (zentriert) ---
+        # QR-Code (zentriert)
         qr_groesse = round(labelpxbreite * 0.60)
-
         qr = qrcode.QRCode(
             version=1,
             error_correction=qrcode.constants.ERROR_CORRECT_M,
@@ -272,56 +301,65 @@ class SkiEttiket:
         qrimg = qr.make_image(fill_color="black", back_color="white")
         qrimg = qrimg.resize((qr_groesse, qr_groesse))
 
-        qr_x = (labelpxbreite - qr_groesse) // 2
-        img.paste(qrimg, (qr_x, Y))
-        Y += qr_groesse + 6
-
-        # --- 3. Service (zentriert) ---
-        skiName_bbox = draw.textbbox((0, 0), skiName, font=font_label)
-        skiName_breite = skiName_bbox[2] - skiName_bbox[0]
-        skiName_hoehe  = skiName_bbox[3] - skiName_bbox[1]
-        skiName_x = (labelpxbreite - skiName_breite) // 2
-        draw.text((skiName_x, Y), skiName, fill="black", font=font_label)
-        Y += skiName_hoehe + 11
-
-        # --- 3. Service (zentriert) ---
-        service_bbox = draw.textbbox((0, 0), service, font=font_label)
-        service_breite = service_bbox[2] - service_bbox[0]
-        service_hoehe  = service_bbox[3] - service_bbox[1]
-        service_x = (labelpxbreite - service_breite) // 2
-        draw.text((service_x, Y), service, fill="black", font=font_label)
-        Y += service_hoehe + 12
+        # Blöcke von oben nach unten: (Text oder QR-Bild, Schrift, Abstand danach, feste Höhe)
+        # Ohne feste Höhe zählt die gemessene Höhe des Textes.
+        bloecke: list[tuple] = [
+            (name, font_name, 10, None),
+            (qrimg, None, 6, None),
+        ]
+        # Ski-Name kann mit langem Saisonnamen/Kürzel länger werden, deshalb auch umbrechen
+        bloecke += mehrzeilig(skiName, font_label, 11)
+        bloecke += mehrzeilig(service, font_label, 12)
 
         if bindung:
-            # --- 3. Service (zentriert) ---
-            bindung_bbox = draw.textbbox((0, 0), "BINDUNG", font=font_label)
-            bindung_breite = bindung_bbox[2] - bindung_bbox[0]
-            bindung_hoehe  = bindung_bbox[3] - bindung_bbox[1]
-            service_x = (labelpxbreite - bindung_breite) // 2
-            draw.text((service_x, Y), "BINDUNG", fill="black", font=font_label)
-            Y += bindung_hoehe + 12
-
+            bloecke.append(("BINDUNG", font_label, 12, None))
             if bindung_text:
                 # Schrift verkleinern, bis die Zeile auf das Etikett passt
-                groesse = 36
-                font_daten = lade_schrift(groesse, fett=True)
-                while groesse > 20 and draw.textlength(bindung_text, font=font_daten) > labelpxbreite - 2 * RAND - 10:
-                    groesse -= 2
-                    font_daten = lade_schrift(groesse, fett=True)
-                daten_bbox = draw.textbbox((0, 0), bindung_text, font=font_daten)
-                daten_x = (labelpxbreite - (daten_bbox[2] - daten_bbox[0])) // 2
-                draw.text((daten_x, Y), bindung_text, fill="black", font=font_daten)
-                Y += daten_bbox[3] - daten_bbox[1] + 12
+                font_daten = passende_schrift(messen, bindung_text, text_breite, 36, 20, fett=True)
+                bloecke += mehrzeilig(bindung_text, font_daten, 12)
 
-        # --- 4. Fertig-Datum (optional, zentriert) ---
         if fertig_datum:
             datum_text = f"Fertig bis: {formatiere_etikett_datum(fertig_datum, self.datumsformat)}"
             # Lange Formate (Wochentag ausgeschrieben) verkleinern, damit sie auf das Etikett passen
-            font_date = passende_schrift(draw, datum_text, labelpxbreite - 2 * RAND - 10, 44, 28, fett=True)
-            datum_bbox = draw.textbbox((0, 0), datum_text, font=font_date)
-            datum_breite = datum_bbox[2] - datum_bbox[0]
-            datum_x = (labelpxbreite - datum_breite) // 2
-            draw.text((datum_x, Y), datum_text, fill="black", font=font_date)
+            font_date = passende_schrift(messen, datum_text, text_breite, 44, 28, fett=True)
+            bloecke += mehrzeilig(datum_text, font_date, 12)
+
+        def block_hoehe(inhalt, schrift, feste_hoehe) -> int:
+            if feste_hoehe is not None:
+                return feste_hoehe
+            if schrift is None:
+                return inhalt.size[1]
+            box = messen.textbbox((0, 0), inhalt, font=schrift)
+            return box[3] - box[1]
+
+        # Inhalt messen; das Etikett wird nur länger, nie kürzer als bisher
+        start_y = RAND + 2
+        y = start_y
+        for inhalt, schrift, abstand, feste_hoehe in bloecke:
+            y += block_hoehe(inhalt, schrift, feste_hoehe) + abstand
+        inhalt_ende = y - bloecke[-1][2]
+        # Unter der letzten Zeile noch Platz für Unterlängen, Rand und Rahmen
+        labelpxhoehe = max(labelpxhoehe, inhalt_ende + RAND + RAHMEN + 12)
+
+        img = Image.new("RGB", (labelpxbreite, labelpxhoehe), "white")
+        draw = ImageDraw.Draw(img)
+
+        # --- Rahmen ---
+        draw.rectangle(
+            [(2, 2), (labelpxbreite - 3, labelpxhoehe - 3)],
+            outline="black",
+            width=RAHMEN
+        )
+
+        # --- Blöcke zentriert untereinander zeichnen ---
+        y = start_y
+        for inhalt, schrift, abstand, feste_hoehe in bloecke:
+            if schrift is None:
+                img.paste(inhalt, ((labelpxbreite - inhalt.size[0]) // 2, y))
+            else:
+                box = draw.textbbox((0, 0), inhalt, font=schrift)
+                draw.text(((labelpxbreite - (box[2] - box[0])) // 2, y), inhalt, fill="black", font=schrift)
+            y += block_hoehe(inhalt, schrift, feste_hoehe) + abstand
 
         # img.save("skiAuftragEttiket.png")
         # img.show()
