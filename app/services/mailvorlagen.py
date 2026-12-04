@@ -26,6 +26,7 @@ from app.services import ereignisse
 from app.db.session import SessionLocal
 from app.models.einstellung import Einstellung
 from app.models.mailvorlage import MailVorlage
+from app.schemas.mailvorlagen import BausteinRead, MailVorlageRead, PlatzhalterRead
 from app.services import einstellungen
 from app.utils.formate import datum, eur
 
@@ -321,31 +322,31 @@ def vorschau(schluessel: str, betreff: str, inhalt: str) -> tuple[str, str]:
 
 # ---------- Anzeigen und Speichern ----------
 
-def _fuer_anzeige(definition: VorlageDefinition, zeile: MailVorlage | None) -> dict:
+def _fuer_anzeige(definition: VorlageDefinition, zeile: MailVorlage | None) -> MailVorlageRead:
     betreff = zeile.Betreff if zeile else definition.original_betreff
     inhalt = zeile.Inhalt if zeile else definition.original_inhalt
-    return {
-        "schluessel": definition.schluessel,
-        "bezeichnung": definition.bezeichnung,
-        "beschreibung": definition.beschreibung,
-        "betreff": betreff,
-        "inhalt": inhalt,
-        "original_betreff": definition.original_betreff,
-        "original_inhalt": definition.original_inhalt,
-        "geaendert": betreff != definition.original_betreff or inhalt != definition.original_inhalt,
-        "geaendert_am": zeile.Geaendert_Am if zeile else None,
-        "platzhalter": [
-            {"schluessel": p.schluessel, "bezeichnung": p.bezeichnung, "beispiel": p.beispiel}
+    return MailVorlageRead(
+        schluessel=definition.schluessel,
+        bezeichnung=definition.bezeichnung,
+        beschreibung=definition.beschreibung,
+        betreff=betreff,
+        inhalt=inhalt,
+        original_betreff=definition.original_betreff,
+        original_inhalt=definition.original_inhalt,
+        geaendert=betreff != definition.original_betreff or inhalt != definition.original_inhalt,
+        geaendert_am=zeile.Geaendert_Am if zeile else None,
+        platzhalter=[
+            PlatzhalterRead(schluessel=p.schluessel, bezeichnung=p.bezeichnung, beispiel=p.beispiel)
             for p in (PLATZHALTER[name] for name in definition.platzhalter)
         ],
-        "bausteine": [
-            {"schluessel": b.schluessel, "bezeichnung": b.bezeichnung, "beschreibung": b.beschreibung}
+        bausteine=[
+            BausteinRead(schluessel=b.schluessel, bezeichnung=b.bezeichnung, beschreibung=b.beschreibung)
             for b in (BAUSTEINE[name] for name in definition.bausteine)
         ],
-    }
+    )
 
 
-def alle_fuer_anzeige(db: Session) -> list[dict]:
+def alle_fuer_anzeige(db: Session) -> list[MailVorlageRead]:
     zeilen = {z.Schluessel: z for z in db.query(MailVorlage).all()}
     return [_fuer_anzeige(d, zeilen.get(d.schluessel)) for d in DEFINITIONEN]
 
@@ -361,7 +362,7 @@ def _schreibe(db: Session, definition: VorlageDefinition, betreff: str, inhalt: 
     return zeile
 
 
-def speichern(db: Session, schluessel: str, betreff: str, inhalt: str) -> dict:
+def speichern(db: Session, schluessel: str, betreff: str, inhalt: str) -> MailVorlageRead:
     definition = _definition(schluessel)
     zeile = _schreibe(db, definition, bereinige_betreff(definition, betreff),
                       bereinige_inhalt(definition, inhalt), datetime.now())
@@ -370,7 +371,7 @@ def speichern(db: Session, schluessel: str, betreff: str, inhalt: str) -> dict:
     return _fuer_anzeige(definition, zeile)
 
 
-def zuruecksetzen(db: Session, schluessel: str) -> dict:
+def zuruecksetzen(db: Session, schluessel: str) -> MailVorlageRead:
     """Setzt Betreff und Inhalt wieder auf den Originaltext."""
     definition = _definition(schluessel)
     zeile = _schreibe(db, definition, definition.original_betreff, definition.original_inhalt, None)

@@ -7,7 +7,8 @@ from app.schemas.materialschuh import (
     VerleihSchuhHerstellerBase, VerleihSchuhHerstellerRead, VerleihSchuhHerstellerUpdate,
     VerleihSchuhModellBase, VerleihSchuhModellRead, VerleihSchuhModellUpdate,
 )
-from app.schemas.materialverwendung import Ausmustern, LoeschErgebnis, StammdatenVerwendung, VerleihVerwendung
+from app.schemas.antwort import Erfolg
+from app.schemas.materialverwendung import Ausmustern, StammdatenVerwendung, VerleihVerwendung
 from app.schemas.materialdetails import SchuhDetails
 from app.models.materialschuh import VerleihSchuhHersteller, VerleihSchuhModell
 from app.services import materialerloes
@@ -35,10 +36,6 @@ def _schuh_oder_404(db: Session, schuh_id: int):
         raise HTTPException(status_code=404, detail="Schuh nicht gefunden")
     return schuh
 
-
-@router.get("/test")
-async def test():
-    return {"message": "Materialschuh API is working!"}
 
 @router.get("/eigen", response_model=EigenSchuhRead)
 def get_eigen_schuhe(schuhnr: str, db: Session = Depends(get_db)):
@@ -105,7 +102,7 @@ def ausmustern_eigen_schuh(schuh_id: int, daten: Ausmustern, db: Session = Depen
     """
     return materialverwendung.setze_ausgemustert(db, _schuh_oder_404(db, schuh_id), daten.Ausgemustert)
 
-@router.delete("/eigen/{schuh_id}", response_model=LoeschErgebnis)
+@router.delete("/eigen/{schuh_id}", response_model=Erfolg)
 def loesche_eigen_schuh(schuh_id: int, db: Session = Depends(get_db)):
     """
     Löscht einen Schuh endgültig. Nur möglich, wenn er in keinem Verleih steckt.
@@ -114,7 +111,7 @@ def loesche_eigen_schuh(schuh_id: int, db: Session = Depends(get_db)):
         crud_materialschuh.loesche_eigen_schuh(db, _schuh_oder_404(db, schuh_id))
     except MaterialKonflikt as e:
         _fehler(e)
-    return {"success": True}
+    return Erfolg()
 
 
 # --- Hersteller ---
@@ -147,7 +144,7 @@ def aendere_hersteller(hersteller_id: int, daten: VerleihSchuhHerstellerUpdate, 
 def verwendung_hersteller(hersteller_id: int, db: Session = Depends(get_db)):
     return crud_materialschuh.verwendung_hersteller(db, hersteller_id)
 
-@router.delete("/hersteller/{hersteller_id}", response_model=LoeschErgebnis)
+@router.delete("/hersteller/{hersteller_id}", response_model=Erfolg)
 def loesche_hersteller(hersteller_id: int, db: Session = Depends(get_db)):
     """
     Löscht einen Schuhhersteller. Nur möglich, wenn kein Modell darauf verweist.
@@ -159,7 +156,7 @@ def loesche_hersteller(hersteller_id: int, db: Session = Depends(get_db)):
         crud_materialschuh.loesche_hersteller(db, hersteller)
     except MaterialKonflikt as e:
         _fehler(e)
-    return {"success": True}
+    return Erfolg()
 
 
 # --- Modelle ---
@@ -192,7 +189,7 @@ def aendere_modell(modell_id: int, daten: VerleihSchuhModellUpdate, db: Session 
 def verwendung_modell(modell_id: int, db: Session = Depends(get_db)):
     return crud_materialschuh.verwendung_modell(db, modell_id)
 
-@router.delete("/modell/{modell_id}", response_model=LoeschErgebnis)
+@router.delete("/modell/{modell_id}", response_model=Erfolg)
 def loesche_modell(modell_id: int, db: Session = Depends(get_db)):
     """
     Löscht ein Schuhmodell. Nur möglich, wenn kein Schuh darauf verweist.
@@ -204,4 +201,4 @@ def loesche_modell(modell_id: int, db: Session = Depends(get_db)):
         crud_materialschuh.loesche_modell(db, modell)
     except MaterialKonflikt as e:
         _fehler(e)
-    return {"success": True}
+    return Erfolg()

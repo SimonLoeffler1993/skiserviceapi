@@ -6,7 +6,7 @@ from datetime import date
 
 from app.db.deps import get_db
 from app.crud import saisonverleih as crud_saisonverleih
-from app.schemas.saisonverleih import VerleihBelegung, SaisonVerleihPreisBase, SaisonVerleihPreisRead, SaisonVerleihPreiseListe, SaisonVerleihRead, SaisonVerleihMitMail, SaisonVerleihCreate, SaisonVerleihUpdate, SaisonVerleihMaterialBase, SaisonVerleihMaterialUpdate, VerleihStatusAenderung, BindungGeprueftAnfrage, VerleihBenachrichtigtAenderung, VerleihBenachrichtigenAnfrage
+from app.schemas.saisonverleih import VerleihBelegung, SaisonVerleihPreisBase, SaisonVerleihPreisRead, SaisonVerleihPreiseListe, SaisonVerleihRead, SaisonVerleihMitMail, SaisonVerleihCreate, VerleihAnlegenErgebnis, SaisonVerleihUpdate, SaisonVerleihMaterialBase, SaisonVerleihMaterialUpdate, VerleihStatusAenderung, BindungGeprueftAnfrage, VerleihBenachrichtigtAenderung, VerleihBenachrichtigenAnfrage
 from app.utils import skipdf
 from app.utils.mail import sendeVerleihMail
 from app.services.bezahlstatus import verleih_bezahlt_setzen
@@ -14,6 +14,7 @@ from app.services.verleih_benachrichtigung import abhol_mail_mit_status, abhol_m
 from app.schemas.quittung import BezahltSetzen
 from app.schemas.scanner import ScannerWebSocketMessage
 from app.utils.skiscannerguimanager import scanner_gui_manager
+from app.schemas.antwort import Erfolg, Meldung
 
 router = APIRouter(
     prefix="/saisonverleih",
@@ -21,17 +22,13 @@ router = APIRouter(
     responses={404: {"description": "Not found"}},
 )
 
-@router.get("/test")
-async def test():
-    return {"message": "Saisonverleih API is working!"}
-
 @router.get("/preise", response_model=SaisonVerleihPreiseListe)
 async def get_saisonverleihpreise(db: Session = Depends(get_db)):
     """
     Zeigt alle Saisonverleihpreise an inklusieve der Gültigkeit und Historische.
     """
     preise = crud_saisonverleih.get_saisonverleihpreise(db)
-    return {"preise": preise}
+    return SaisonVerleihPreiseListe(preise=preise)
 
 @router.post("/preise", response_model=SaisonVerleihPreisRead, dependencies=[Depends(recht("preise.verwalten"))])
 async def erstelle_saisonverleihpreis(preis: SaisonVerleihPreisBase, db: Session = Depends(get_db)):
@@ -41,17 +38,13 @@ async def erstelle_saisonverleihpreis(preis: SaisonVerleihPreisBase, db: Session
     ergebnis = crud_saisonverleih.create_saisonverleihpreis(db, preis)
     return ergebnis
 
-@router.post("/neu", dependencies=[Depends(recht("verleih.anlegen"))])
+@router.post("/neu", response_model=VerleihAnlegenErgebnis, dependencies=[Depends(recht("verleih.anlegen"))])
 async def erstelle_saisonverleih(saisonverleih: SaisonVerleihCreate, db: Session = Depends(get_db)):
     """
     Erstellt einen neuen Saisonverleih.
     """
 
-    ergebnis = crud_saisonverleih.create_saisonverleih(db, saisonverleih)
-    if ergebnis["success"]:
-        # Über das Lese-Schema ausgeben, damit auch Tage und Bezeichnung enthalten sind
-        ergebnis["data"] = SaisonVerleihRead.model_validate(ergebnis["data"])
-    return ergebnis
+    return crud_saisonverleih.create_saisonverleih(db, saisonverleih)
 
 # TODO Route für alle Daten aufeinmal abrufen
 @router.get("/", response_model=list[SaisonVerleihRead])
@@ -118,7 +111,7 @@ def get_saisonverleih_pdf(saisonverleih_id: int, db: Session = Depends(get_db)):
         "Content-Disposition": f"inline; filename=saisonverleih_{saisonverleih_id}.pdf"
     })
 
-@router.post("/zurueckgeben/{saisonverleih_id}", dependencies=[Depends(recht("verleih.status"))])
+@router.post("/zurueckgeben/{saisonverleih_id}", response_model=Meldung, dependencies=[Depends(recht("verleih.status"))])
 async def saisonverleih_zurueckgeben(saisonverleih_id: int, db: Session = Depends(get_db), zurueck: bool = True):
     """
     Markiert einen Saisonverleih als zurückgegeben.
@@ -126,7 +119,7 @@ async def saisonverleih_zurueckgeben(saisonverleih_id: int, db: Session = Depend
     result = crud_saisonverleih.set_Saisonverleih_Zurueck(db, saisonverleih_id, zurueck)
     if not result:
         raise HTTPException(status_code=404, detail="Saisonverleih not found")
-    return {"message": f"Saisonverleih {saisonverleih_id} wurde als zurückgegeben markiert", "success": True}
+    return Meldung(success=True, message=f"Saisonverleih {saisonverleih_id} wurde als zurückgegeben markiert")
 
 @router.patch("/{saisonverleih_id}/status", response_model=SaisonVerleihRead, dependencies=[Depends(recht("verleih.status"))])
 def setze_verleih_status(saisonverleih_id: int, daten: VerleihStatusAenderung, db: Session = Depends(get_db)):
@@ -201,7 +194,7 @@ def aendere_saisonverleih(saisonverleih_id: int, daten: SaisonVerleihUpdate, db:
         raise HTTPException(status_code=400, detail=str(e))
 
 
-@router.delete("/{saisonverleih_id}", dependencies=[Depends(recht("verleih.loeschen"))])
+@router.delete("/{saisonverleih_id}", response_model=Erfolg, dependencies=[Depends(recht("verleih.loeschen"))])
 def loesche_saisonverleih(saisonverleih_id: int, db: Session = Depends(get_db)):
     """
     Löscht einen Verleih mit allem Material. Bezahlte Verleihe können nicht gelöscht werden.
@@ -211,7 +204,7 @@ def loesche_saisonverleih(saisonverleih_id: int, db: Session = Depends(get_db)):
             raise HTTPException(status_code=404, detail="Saisonverleih nicht gefunden")
     except crud_saisonverleih.VerleihGesperrt as e:
         raise HTTPException(status_code=409, detail=str(e))
-    return {"success": True}
+    return Erfolg()
 
 
 @router.post("/{saisonverleih_id}/material", response_model=SaisonVerleihRead)

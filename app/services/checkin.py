@@ -154,9 +154,9 @@ def uebernehmen(db: Session, checkin_id: str) -> Uebernahme:
             Vorname=daten.Vorname, Nachname=daten.Nachname, Strasse=daten.Strasse, Plz=plz, Ort=daten.Ort,
             Tel=daten.Tel, Handy=daten.Handy, Email=daten.Email,
         ))
-        if not antwort["success"]:
+        if not antwort.success:
             raise KundeNichtAngelegt()
-        kunde = crud_kunde.get_kunde(db, antwort["id"])
+        kunde = crud_kunde.get_kunde(db, antwort.id)
 
         try:
             sitzung.delete(eintrag)

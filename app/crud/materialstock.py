@@ -1,6 +1,7 @@
 from sqlalchemy.orm import Session
 
 from app.crud import materialverwendung as verwendung
+from app.schemas.materialverwendung import VerleihVerwendung
 from app.crud.materialverwendung import MaterialUngueltig
 from app.models.materialstock import Skistock
 from app.models.saisonverleih import SaisonVerleihMaterial
@@ -43,7 +44,7 @@ def aendere_skistock(db: Session, stock_id: int, bezeichnung: str):
     return stock
 
 
-def verwendung_skistock(db: Session, stock: Skistock) -> list[dict]:
+def verwendung_skistock(db: Session, stock: Skistock) -> list[VerleihVerwendung]:
     return verwendung.verwendung(db, SaisonVerleihMaterial.stockbez_ID == stock.ID)
 
 

@@ -1,6 +1,8 @@
 from typing import Any, Optional
 from pydantic import BaseModel, Field
 
+from app.schemas.antwort import Meldung
+
 
 class EinstellungRead(BaseModel):
     schluessel: str
@@ -25,7 +27,5 @@ class TestMail(BaseModel):
     empfaenger: str = Field(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
-class TestErgebnis(BaseModel):
-    success: bool
-    message: str
+class TestErgebnis(Meldung):
     data: Optional[Any] = None

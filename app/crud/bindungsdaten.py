@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.models.bindungsdaten import Bindungsdaten
 from app.models.skiservice import Ski
 from app.models.saisonverleih import SaisonVerleihMaterial
-from app.schemas.bindungsdaten import BindungsdatenBase
+from app.schemas.bindungsdaten import BindungsdatenBase, BindungsdatenListeEintrag
 
 
 def bindung_werte(eintrag: Bindungsdaten) -> dict:
@@ -52,7 +52,7 @@ def setze_bindungsdaten(db: Session, objekt, kunde_id: int, daten: Optional[Bind
             vorlage.Archiviert = True
 
 
-def bindungsdaten_kunde(db: Session, kunde_id: int, mit_archiv: bool = False) -> list[dict]:
+def bindungsdaten_kunde(db: Session, kunde_id: int, mit_archiv: bool = False) -> list[BindungsdatenListeEintrag]:
     """Alle Bindungsdaten eines Kunden, neueste zuerst, mit Angabe des Auftrags."""
     query = (
         db.query(Bindungsdaten)
@@ -70,15 +70,15 @@ def bindungsdaten_kunde(db: Session, kunde_id: int, mit_archiv: bool = False) ->
     for eintrag in query.all():
         ski = eintrag.ski
         verleih = eintrag.material.saisonverleih if eintrag.material else None
-        ergebnis.append({
+        ergebnis.append(BindungsdatenListeEintrag(
             **{spalte.name: getattr(eintrag, spalte.name) for spalte in Bindungsdaten.__table__.columns},
-            "Auftrag_ID": ski.auftrag_id if ski else None,
-            "Auftrag_Name": ski.auftrag.name if ski and ski.auftrag else None,
-            "Ski_Name": ski.name if ski else None,
-            "Service": ski.service if ski else None,
-            "Verleih_ID": verleih.ID if verleih else None,
-            "Verleih_Name": verleih.Name if verleih else None,
-        })
+            Auftrag_ID=ski.auftrag_id if ski else None,
+            Auftrag_Name=ski.auftrag.name if ski and ski.auftrag else None,
+            Ski_Name=ski.name if ski else None,
+            Service=ski.service if ski else None,
+            Verleih_ID=verleih.ID if verleih else None,
+            Verleih_Name=verleih.Name if verleih else None,
+        ))
     return ergebnis
 
 

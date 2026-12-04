@@ -1,9 +1,5 @@
 from pydantic import BaseModel
 
-class EttiketPrintRequest(BaseModel):
-    success: bool
-    message: str
-
 class EttiketPrintSkisSchema(BaseModel):
     auftrag_id: int | None = None
     ski_ids: list[int]
@@ -20,3 +16,10 @@ class VerleihEttiketEintrag(BaseModel):
     # Fahrer bzw. "Ausrüstung #n" (Zählung der Zeilen ohne Fahrer im Verleih)
     Bezeichnung: str
     Teil: str
+
+
+class VerleihEtikett(VerleihEttiketEintrag):
+    """Etikett zum Drucken: zusätzlich der Inhalt, der nur aufs Etikett kommt (nicht in der Liste fürs Center)."""
+    Info: str
+    Url: str
+    Bindung: str | None = None

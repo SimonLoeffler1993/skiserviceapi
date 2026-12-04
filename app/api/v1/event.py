@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.db.deps import get_db
 from app.utils.terminalmanager import KundenTerminalManager
+from app.schemas.event import TerminalListe, TerminalSendeStatus
 from app.schemas.kunde import SkiKundeZuTerminal, SkiKundeTerminal
 from app.crud import kunde as crud_kunde
 
@@ -26,30 +27,21 @@ terminal_manager = KundenTerminalManager()
 # Abstand der Heartbeats an die Terminals
 HEARTBEAT_SEKUNDEN = 15
 
-@router.get("/test", dependencies=[Depends(angemeldet)])
-async def test(request: Request):
-    async def event_stream():
-        for i in range(10):
-            yield f"data: Event {i}\n\n"
-            await asyncio.sleep(1)
-
-    return StreamingResponse(event_stream(), media_type="text/event-stream")
-
-@router.get("/terminals", dependencies=[Depends(angemeldet)])
+@router.get("/terminals", response_model=TerminalListe, dependencies=[Depends(angemeldet)])
 async def list_terminals(request: Request):
     terminals = terminal_manager.list_terminale()
     ohne = sorted(t for t in terminals if t in terminal_manager.ohne_schluessel)
-    return {"terminals": terminals, "ohne_schluessel": ohne}
+    return TerminalListe(terminals=terminals, ohne_schluessel=ohne)
 
-@router.post("/zeigekunde", dependencies=[Depends(recht("kunden.bearbeiten"))])
+@router.post("/zeigekunde", response_model=TerminalSendeStatus, response_model_exclude_none=True, dependencies=[Depends(recht("kunden.bearbeiten"))])
 async def zeige_kunde(daten: SkiKundeZuTerminal, request: Request, db: Session = Depends(get_db)):
     if daten.terminal not in terminal_manager.verbindungen:
-        return {"status": "Terminal not connected", "terminal": daten.terminal}
+        return TerminalSendeStatus(status="Terminal not connected", terminal=daten.terminal)
     
     # Kunde abfragen
     kunde = crud_kunde.get_kunde(db, daten.kunde_id)
     if not kunde:
-        return {"status": "Kunde not found", "kunde_id": daten.kunde_id}
+        return TerminalSendeStatus(status="Kunde not found", kunde_id=daten.kunde_id)
 
     # Nachricht an die Warteschlange des Terminals senden
     payload = {
@@ -59,15 +51,15 @@ async def zeige_kunde(daten: SkiKundeZuTerminal, request: Request, db: Session =
 
     await terminal_manager.send_message(daten.terminal,json.dumps(payload))
       
-    return {"status": "zeige_kunde command sent"}
+    return TerminalSendeStatus(status="zeige_kunde command sent")
 
-@router.post("/send/{terminal}", dependencies=[Depends(angemeldet)])
+@router.post("/send/{terminal}", response_model=TerminalSendeStatus, response_model_exclude_none=True, dependencies=[Depends(angemeldet)])
 async def send_message(request: Request, terminal: str):
     if terminal not in terminal_manager.verbindungen:
-        return {"status": "Terminal not connected", "terminal": terminal}
+        return TerminalSendeStatus(status="Terminal not connected", terminal=terminal)
     
     await terminal_manager.send_message(terminal, "Hello from the server!")
-    return {"status": "Message sent", "terminal": terminal}
+    return TerminalSendeStatus(status="Message sent", terminal=terminal)
 
 
 @router.get("/connect/{terminal}")

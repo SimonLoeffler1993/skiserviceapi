@@ -6,6 +6,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.db.deps import get_db
+from app.schemas.health import HealthAntwort
 
 router = APIRouter(
     prefix="/health",
@@ -24,14 +25,14 @@ def datenbank_ok(db: Session) -> bool:
     return True
 
 
-def health_antwort(db: Session):
+def health_antwort(db: Session) -> HealthAntwort | JSONResponse:
     """{"status": "ok", "datenbank": true}, bei nicht erreichbarer Datenbank 503."""
     if not datenbank_ok(db):
-        return JSONResponse(status_code=503, content={"status": "fehler", "datenbank": False})
-    return {"status": "ok", "datenbank": True}
+        return JSONResponse(status_code=503, content=HealthAntwort(status="fehler", datenbank=False).model_dump())
+    return HealthAntwort(status="ok", datenbank=True)
 
 
-@router.get("")
+@router.get("", response_model=HealthAntwort, responses={503: {"model": HealthAntwort}})
 def health(db: Session = Depends(get_db)):
     """
     Healthcheck für Skiscanner und Monitoring: API läuft und die Datenbank antwortet.

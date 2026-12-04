@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from app.core.zugriff import Zugriff, recht
 from app.crud import geraete as crud
 from app.db.deps import get_db
+from app.schemas.antwort import Erfolg
 from app.schemas.benutzer import (GeraeteschluesselAendern, GeraeteschluesselAnlegen, GeraeteschluesselErzeugt,
                                   GeraeteschluesselRead, GeraetesitzungAendern, GeraetesitzungRead)
 
@@ -42,13 +43,13 @@ def schluessel_aendern(schluessel_id: int, daten: GeraeteschluesselAendern, db: 
         raise _fehler(e)
 
 
-@router.delete("/schluessel/{schluessel_id}")
+@router.delete("/schluessel/{schluessel_id}", response_model=Erfolg)
 def schluessel_loeschen(schluessel_id: int, db: Session = Depends(get_db)):
     try:
         crud.schluessel_loeschen(db, schluessel_id)
     except LookupError as e:
         raise _fehler(e)
-    return {"success": True}
+    return Erfolg()
 
 
 @router.get("/sitzungen", response_model=list[GeraetesitzungRead])
@@ -56,20 +57,20 @@ def sitzungen(db: Session = Depends(get_db)):
     return crud.sitzungen(db)
 
 
-@router.patch("/sitzungen/{sitzung_id}")
+@router.patch("/sitzungen/{sitzung_id}", response_model=Erfolg)
 def sitzung_aendern(sitzung_id: int, daten: GeraetesitzungAendern, db: Session = Depends(get_db)):
     try:
         crud.sitzung_aendern(db, sitzung_id, daten)
     except LookupError as e:
         raise _fehler(e)
-    return {"success": True}
+    return Erfolg()
 
 
-@router.delete("/sitzungen/{sitzung_id}")
+@router.delete("/sitzungen/{sitzung_id}", response_model=Erfolg)
 def sitzung_abmelden(sitzung_id: int, db: Session = Depends(get_db)):
     """Meldet das Gerät ab; beim nächsten Aufruf landet es auf der Anmeldeseite."""
     try:
         crud.sitzung_abmelden(db, sitzung_id)
     except LookupError as e:
         raise _fehler(e)
-    return {"success": True}
+    return Erfolg()

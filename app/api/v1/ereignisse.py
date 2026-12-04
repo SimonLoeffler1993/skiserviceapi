@@ -38,17 +38,17 @@ def liste(
                  .order_by(Ereignis.Zeitpunkt.desc(), Ereignis.ID.desc())
                  .limit(limit)
                  .all())
-    return [{
-        "id": e.ID,
-        "zeitpunkt": e.Zeitpunkt,
-        "art": e.Art,
-        "art_bezeichnung": ARTEN.get(e.Art, e.Art),
-        "benutzer_id": e.Benutzer_ID,
-        "benutzer_name": e.Benutzer_Name,
-        "geraet": e.Geraet,
-        "kunde_id": e.Kunde_ID,
-        "auftrag_id": e.Auftrag_ID,
-        "verleih_id": e.Verleih_ID,
-        "quittung_id": e.Quittung_ID,
-        "text": e.Text,
-    } for e in eintraege]
+    return [EreignisRead(
+        id=e.ID,
+        zeitpunkt=e.Zeitpunkt,
+        art=e.Art,
+        art_bezeichnung=ARTEN.get(e.Art, e.Art),
+        benutzer_id=e.Benutzer_ID,
+        benutzer_name=e.Benutzer_Name,
+        geraet=e.Geraet,
+        kunde_id=e.Kunde_ID,
+        auftrag_id=e.Auftrag_ID,
+        verleih_id=e.Verleih_ID,
+        quittung_id=e.Quittung_ID,
+        text=e.Text,
+    ) for e in eintraege]

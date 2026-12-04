@@ -1,7 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Query
 from app.core.zugriff import pruefe_recht, recht
 from fastapi.concurrency import run_in_threadpool
-from fastapi.encoders import jsonable_encoder
 from sqlalchemy.orm import Session
 from typing import Literal, Optional
 
@@ -9,7 +8,7 @@ from app.db.deps import get_db
 from app.crud import skiservice as crud_skiservice
 from app.crud import skiservicepreis as crud_skiservicepreis
 
-from app.schemas.skiservice import AuftragSchema, AuftragSkiFertigSchema, AuftragCreateSchema, SkiBindungFertigSchema, AuftragUpdateSchema, AuftragAbgeholtSetzen, SkiCreateSchema, SkiUpdateSchema
+from app.schemas.skiservice import AuftragMitMail, AuftragSchema, BindungFertigAntwort, AuftragSkiFertigSchema, AuftragCreateSchema, SkiBindungFertigSchema, AuftragUpdateSchema, AuftragAbgeholtSetzen, SkiCreateSchema, SkiUpdateSchema
 from app.schemas.scanner import ScannerRead, TriggerStatus, ScannerWebSocketMessage
 from app.schemas.mailstatus import MailStatus
 from app.schemas.skiservicepreise import SkiServicePreiseBase, SkiServicePreiseSchema
@@ -20,6 +19,7 @@ from app.utils.mail import sendeFertigMail, skizusammenfassen
 from app.services import skiserviceauftrag
 from app.services.bezahlstatus import auftrag_bezahlt_setzen
 from app.schemas.quittung import BezahltSetzen
+from app.schemas.antwort import Erfolg
 
 router = APIRouter(
     prefix="/skiservice",
@@ -45,10 +45,6 @@ async def skiauftragListe(
     Listet alle Skiservice auf
     """
     return crud_skiservice.get_skiservice_liste(db, limit, last_id, saisonID, alle, sortierung, suche, status, bezahlt, benachrichtigt, erledigte)
-
-@router.get("/test")
-async def test():
-    return {"message": "Skiservice API is working!"}
 
 @router.get("/auftrag/{skiservice_auftrag_id}", response_model=AuftragSchema)
 async def get_auftrag(skiservice_auftrag_id: int, db: Session = Depends(get_db)):
@@ -77,7 +73,7 @@ async def _fertig_mail(db: Session, auftrag, auftragSchema: AuftragSchema) -> tu
     return None, ""
 
 
-@router.post("/skifertig", dependencies=[Depends(recht("skiservice.status"))])
+@router.post("/skifertig", response_model=AuftragMitMail, dependencies=[Depends(recht("skiservice.status"))])
 async def skifertig(AuftragSkiFertig: AuftragSkiFertigSchema, db: Session = Depends(get_db)):
     """
     Endpoint, der aufgerufen wird, wenn ein Ski fertig bearbeitet ist.
@@ -118,10 +114,10 @@ async def skifertig(AuftragSkiFertig: AuftragSkiFertigSchema, db: Session = Depe
         mail=mail,
     ))
 
-    # Auftrag wie bisher, ergänzt um das Ergebnis der Mail
-    return {**jsonable_encoder(auftrag), "mail": mail}
+    # Auftrag, ergänzt um das Ergebnis der Mail
+    return AuftragMitMail(**dict(auftragSchema), mail=mail)
 
-@router.post("/bindungfertig", dependencies=[Depends(recht("skiservice.status"))])
+@router.post("/bindungfertig", response_model=BindungFertigAntwort, dependencies=[Depends(recht("skiservice.status"))])
 async def bindungfertig(SkisChecked: SkiBindungFertigSchema, db: Session = Depends(get_db)):
     """
     Endpunkt der eine Bindung auf geprüft setzt
@@ -154,7 +150,7 @@ async def bindungfertig(SkisChecked: SkiBindungFertigSchema, db: Session = Depen
             mail=mail,
         ))
 
-    return {"success": True, "mail": antwort_mail}
+    return BindungFertigAntwort(mail=antwort_mail)
 
 @router.get("/preise", response_model=list[SkiServicePreiseSchema])
 async def get_preise(db: Session = Depends(get_db)):
@@ -245,7 +241,7 @@ def benachrichtige_kunde(skiservice_auftrag_id: int, db: Session = Depends(get_d
     return crud_skiservice.getSkiserviceAuftrag(db, skiservice_auftrag_id)
 
 
-@router.delete("/auftrag/{skiservice_auftrag_id}", dependencies=[Depends(recht("skiservice.loeschen"))])
+@router.delete("/auftrag/{skiservice_auftrag_id}", response_model=Erfolg, dependencies=[Depends(recht("skiservice.loeschen"))])
 def loesche_auftrag(skiservice_auftrag_id: int, db: Session = Depends(get_db)):
     """
     Löscht einen Auftrag mit allen Ski. Bezahlte Aufträge können nicht gelöscht werden.
@@ -255,7 +251,7 @@ def loesche_auftrag(skiservice_auftrag_id: int, db: Session = Depends(get_db)):
             raise HTTPException(status_code=404, detail="Auftrag nicht gefunden")
     except crud_skiservice.AuftragGesperrt as e:
         raise HTTPException(status_code=409, detail=str(e))
-    return {"success": True}
+    return Erfolg()
 
 
 @router.post("/auftrag/{skiservice_auftrag_id}/ski", response_model=AuftragSchema)

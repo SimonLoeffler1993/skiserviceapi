@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from enum import Enum 
 from typing import Optional
 
@@ -170,3 +170,40 @@ class QuittungListeEintrag(BaseModel):
     KassiertVonName: str | None = None
     StorniertVonName: str | None = None
     artikelgruppen: list[QuittungGruppeArtikel] = []
+
+
+# --- Lexware-Antworten, die unverändert an das Center gehen ------------------
+# Nur die Felder, die das Center liest; alles Weitere aus Lexware bleibt über extra="allow" erhalten.
+
+class LexwareBeleg(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    id: str
+    voucherType: str | None = None
+    voucherStatus: str | None = None
+    voucherNumber: str | None = None
+    voucherDate: str | None = None
+    contactName: str | None = None
+    totalAmount: float | None = None
+    openAmount: float | None = None
+    currency: str | None = None
+
+
+class LexwareBelegSeite(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    content: list[LexwareBeleg] = []
+    first: bool | None = None
+    last: bool | None = None
+    totalPages: int | None = None
+    totalElements: int | None = None
+    numberOfElements: int | None = None
+    size: int | None = None
+    number: int | None = None
+
+
+class LexwareBezahlstatus(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    openAmount: float | None = None
+    paymentStatus: str | None = None
+    currency: str | None = None
+    voucherType: str | None = None
+    voucherStatus: str | None = None

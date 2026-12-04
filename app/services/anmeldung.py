@@ -17,6 +17,8 @@ from sqlalchemy.orm import Session
 from app.core import sicherheit
 from app.core.zugriff import (Zugriff, anmeldung_erzwungen, bediener_timeout, ticket_ausstellen, darf_anonym, darf_anonym_lesen)
 from app.models.benutzer import Bedienersitzung, Benutzer, Geraetesitzung
+from app.schemas.benutzer import (AnmeldeAntwort, AuthStatus, IchAntwort, IchBenutzer, IchGeraet, Kachel, OhneAnmeldung,
+                                  OidcStatus)
 from app.services import einstellungen, ereignisse, oidc
 
 logger = logging.getLogger(__name__)
@@ -64,38 +66,38 @@ def oidc_veraltet(benutzer: Benutzer) -> bool:
     return bool(benutzer.Oidc_Issuer) and benutzer.Oidc_Issuer != oidc.issuer_oder_none()
 
 
-def ich_benutzer(db: Session, benutzer: Benutzer) -> dict:
+def ich_benutzer(db: Session, benutzer: Benutzer) -> IchBenutzer:
     from app.crud import rechte as crud_rechte  # spät: crud.rechte -> services.ereignisse
 
-    return {
-        "id": benutzer.ID,
-        "benutzername": benutzer.Benutzername,
-        "anzeigename": benutzer.Anzeigename,
-        "email": benutzer.Email,
-        "rechte": crud_rechte.rechte_liste(crud_rechte.rechte_von(db, benutzer.ID)),
-        "gruppen": crud_rechte.gruppen_von(benutzer, db),
-        "hat_passwort": bool(benutzer.Passwort_Hash),
-        "hat_pin": bool(benutzer.Pin_Hash),
-        "passwort_aendern": bool(benutzer.Passwort_Aendern),
-        "oidc_verknuepft": bool(benutzer.Oidc_Issuer),
-        "oidc_veraltet": oidc_veraltet(benutzer),
-    }
+    return IchBenutzer(
+        id=benutzer.ID,
+        benutzername=benutzer.Benutzername,
+        anzeigename=benutzer.Anzeigename,
+        email=benutzer.Email,
+        rechte=crud_rechte.rechte_liste(crud_rechte.rechte_von(db, benutzer.ID)),
+        gruppen=crud_rechte.gruppen_von(benutzer, db),
+        hat_passwort=bool(benutzer.Passwort_Hash),
+        hat_pin=bool(benutzer.Pin_Hash),
+        passwort_aendern=bool(benutzer.Passwort_Aendern),
+        oidc_verknuepft=bool(benutzer.Oidc_Issuer),
+        oidc_veraltet=oidc_veraltet(benutzer),
+    )
 
 
-def ich_geraet(geraet: Geraetesitzung) -> dict:
-    return {"id": geraet.ID, "name": geraet.Name, "art": geraet.Art,
-            "bediener_timeout_minuten": bediener_timeout(geraet), "dauerhaft": bool(geraet.Dauerhaft)}
+def ich_geraet(geraet: Geraetesitzung) -> IchGeraet:
+    return IchGeraet(id=geraet.ID, name=geraet.Name, art=geraet.Art,
+                     bediener_timeout_minuten=bediener_timeout(geraet), dauerhaft=bool(geraet.Dauerhaft))
 
 
-def status(db: Session) -> dict:
-    return {
-        "einrichtung_noetig": einrichtung_noetig(db),
-        "anmeldung_erzwungen": anmeldung_erzwungen(),
-        "geraeteschluessel_erzwungen": bool(einstellungen.hole("GERAETESCHLUESSEL_ERZWINGEN")),
-        "pin_erlaubt": bool(einstellungen.hole("PIN_ANMELDUNG_ERLAUBT")),
-        "oidc": {"aktiv": oidc.aktiv(), "anbieter": oidc.anbieter_schluessel(), "button_text": oidc.button_text()},
-        "ohne_anmeldung": _ohne_anmeldung(),
-    }
+def status(db: Session) -> AuthStatus:
+    return AuthStatus(
+        einrichtung_noetig=einrichtung_noetig(db),
+        anmeldung_erzwungen=anmeldung_erzwungen(),
+        geraeteschluessel_erzwungen=bool(einstellungen.hole("GERAETESCHLUESSEL_ERZWINGEN")),
+        pin_erlaubt=bool(einstellungen.hole("PIN_ANMELDUNG_ERLAUBT")),
+        oidc=OidcStatus(aktiv=oidc.aktiv(), anbieter=oidc.anbieter_schluessel(), button_text=oidc.button_text()),
+        ohne_anmeldung=_ohne_anmeldung(),
+    )
 
 
 def _crud_rechte():
@@ -104,12 +106,12 @@ def _crud_rechte():
     return rechte
 
 
-def _ohne_anmeldung() -> dict:
+def _ohne_anmeldung() -> OhneAnmeldung:
     """Was ohne Anmeldung erlaubt ist: im Übergang alles, sonst die Gruppe "Ohne Anmeldung"."""
     if not anmeldung_erzwungen():
-        return {"lesen": True, "rechte": ["*"]}
+        return OhneAnmeldung(lesen=True, rechte=["*"])
     lesen, rechte = _crud_rechte().gast_zugriff()
-    return {"lesen": lesen, "rechte": sorted(rechte)}
+    return OhneAnmeldung(lesen=lesen, rechte=sorted(rechte))
 
 
 def einrichtung_noetig(db: Session) -> bool:
@@ -150,7 +152,7 @@ def _darf_anmelden(benutzer: Benutzer) -> None:
 # --- Sitzungen -----------------------------------------------------------------
 
 def _sitzungen_anlegen(db: Session, benutzer: Benutzer, methode: str, zugriff: Zugriff,
-                       geraet_name: str | None, geraet_art: str, dauerhaft: bool = False) -> dict:
+                       geraet_name: str | None, geraet_art: str, dauerhaft: bool = False) -> AnmeldeAntwort:
     jetzt = datetime.now()
     geraet_token = None
     geraet = db.get(Geraetesitzung, zugriff.geraet.id) if zugriff.geraet else None
@@ -193,12 +195,12 @@ def _sitzungen_anlegen(db: Session, benutzer: Benutzer, methode: str, zugriff: Z
     ereignisse.erfasse(db, "anmeldung", benutzer_id=benutzer.ID, benutzer_name=benutzer.Anzeigename,
                        text=f"{methode} · {geraet.Name}")
     db.commit()
-    return {
-        "geraet_token": geraet_token,
-        "bediener_token": bediener_token,
-        "benutzer": ich_benutzer(db, benutzer),
-        "geraet": ich_geraet(geraet),
-    }
+    return AnmeldeAntwort(
+        geraet_token=geraet_token,
+        bediener_token=bediener_token,
+        benutzer=ich_benutzer(db, benutzer),
+        geraet=ich_geraet(geraet),
+    )
 
 
 def _benutzer_nach_name(db: Session, benutzername: str) -> Benutzer | None:
@@ -206,7 +208,7 @@ def _benutzer_nach_name(db: Session, benutzername: str) -> Benutzer | None:
 
 
 def anmelden(db: Session, benutzername: str, passwort: str, zugriff: Zugriff,
-             geraet_name: str | None, geraet_art: str) -> dict:
+             geraet_name: str | None, geraet_art: str) -> AnmeldeAntwort:
     jetzt = datetime.now()
     benutzer = _benutzer_nach_name(db, benutzername)
     if benutzer is not None:
@@ -222,7 +224,7 @@ def anmelden(db: Session, benutzername: str, passwort: str, zugriff: Zugriff,
     return _sitzungen_anlegen(db, benutzer, "passwort", zugriff, geraet_name, geraet_art)
 
 
-def pin_anmelden(db: Session, benutzer_id: int, pin: str, zugriff: Zugriff) -> dict:
+def pin_anmelden(db: Session, benutzer_id: int, pin: str, zugriff: Zugriff) -> AnmeldeAntwort:
     if not einstellungen.hole("PIN_ANMELDUNG_ERLAUBT"):
         raise AnmeldeFehler(403, "pin_aus")
     jetzt = datetime.now()
@@ -238,7 +240,7 @@ def pin_anmelden(db: Session, benutzer_id: int, pin: str, zugriff: Zugriff) -> d
     return _sitzungen_anlegen(db, benutzer, "pin", zugriff, None, zugriff.geraet.art if zugriff.geraet else "center")
 
 
-def oidc_einloesen(db: Session, code: str, zugriff: Zugriff, geraet_name: str | None, geraet_art: str) -> dict:
+def oidc_einloesen(db: Session, code: str, zugriff: Zugriff, geraet_name: str | None, geraet_art: str) -> AnmeldeAntwort:
     eintrag = sicherheit.oidc_einmalcodes.entnehmen(code)
     if eintrag is None:
         raise AnmeldeFehler(401, "code_ungueltig")
@@ -251,7 +253,7 @@ def oidc_einloesen(db: Session, code: str, zugriff: Zugriff, geraet_name: str | 
 
 
 def einrichten(db: Session, benutzername: str, anzeigename: str, passwort: str, email: str | None,
-               geraet_name: str | None, geraet_art: str) -> dict:
+               geraet_name: str | None, geraet_art: str) -> AnmeldeAntwort:
     """Legt den ersten Admin an. Nur solange es noch keinen Benutzer gibt."""
     if not einrichtung_noetig(db):
         raise AnmeldeFehler(409, "bereits_eingerichtet")
@@ -304,7 +306,7 @@ def geraet_pruefen(db: Session, zugriff: Zugriff) -> None:
 
 
 def geraet_dauerhaft(db: Session, benutzer_id: int, geraet_id: int | None, name: str | None,
-                     passwort: str | None, oidc_bestaetigt: bool = False) -> dict:
+                     passwort: str | None, oidc_bestaetigt: bool = False) -> IchGeraet:
     """
     Macht die persönliche Gerätesitzung dauerhaft. Bestätigt mit dem Passwort oder (oidc_bestaetigt)
     durch eine frische Anmeldung beim OIDC-Anbieter. Die Tokens bleiben gleich.
@@ -340,17 +342,17 @@ def geraet_abmelden(db: Session, zugriff: Zugriff) -> None:
             db.commit()
 
 
-def ich(db: Session, zugriff: Zugriff) -> dict:
+def ich(db: Session, zugriff: Zugriff) -> IchAntwort:
     benutzer = db.get(Benutzer, zugriff.benutzer.id) if zugriff.benutzer else None
     geraet = db.get(Geraetesitzung, zugriff.geraet.id) if zugriff.geraet else None
-    return {
-        "benutzer": ich_benutzer(db, benutzer) if benutzer else None,
-        "geraet": ich_geraet(geraet) if geraet else None,
-        "methode": zugriff.methode,
-    }
+    return IchAntwort(
+        benutzer=ich_benutzer(db, benutzer) if benutzer else None,
+        geraet=ich_geraet(geraet) if geraet else None,
+        methode=zugriff.methode,
+    )
 
 
-def kacheln(db: Session) -> list[dict]:
+def kacheln(db: Session) -> list[Kachel]:
     """Benutzer mit selbst gesetzter PIN für die Schnellwahl."""
     if not einstellungen.hole("PIN_ANMELDUNG_ERLAUBT"):
         return []
@@ -359,7 +361,7 @@ def kacheln(db: Session) -> list[dict]:
                         Benutzer.Freigabe_Ausstehend.is_(False))
                 .order_by(Benutzer.Anzeigename)
                 .all())
-    return [{"id": b.ID, "anzeigename": b.Anzeigename} for b in benutzer]
+    return [Kachel(id=b.ID, anzeigename=b.Anzeigename) for b in benutzer]
 
 
 # --- Mein Konto ----------------------------------------------------------------
@@ -385,7 +387,7 @@ def _bestaetigen(db: Session, benutzer: Benutzer, passwort: str | None, zugriff:
         raise AnmeldeFehler(403, "oidc_erneut_anmelden")
 
 
-def passwort_aendern(db: Session, zugriff: Zugriff, alt: str | None, neu: str) -> dict:
+def passwort_aendern(db: Session, zugriff: Zugriff, alt: str | None, neu: str) -> IchBenutzer:
     benutzer = _eigener_benutzer(db, zugriff)
     if benutzer.Passwort_Hash:
         _bestaetigen(db, benutzer, alt, zugriff)
@@ -396,7 +398,7 @@ def passwort_aendern(db: Session, zugriff: Zugriff, alt: str | None, neu: str) -
     return ich_benutzer(db, benutzer)
 
 
-def pin_setzen(db: Session, zugriff: Zugriff, passwort: str | None, pin: str) -> dict:
+def pin_setzen(db: Session, zugriff: Zugriff, passwort: str | None, pin: str) -> IchBenutzer:
     if not einstellungen.hole("PIN_ANMELDUNG_ERLAUBT"):
         raise AnmeldeFehler(403, "pin_aus")
     benutzer = _eigener_benutzer(db, zugriff)
@@ -407,14 +409,14 @@ def pin_setzen(db: Session, zugriff: Zugriff, passwort: str | None, pin: str) ->
     return ich_benutzer(db, benutzer)
 
 
-def pin_loeschen(db: Session, zugriff: Zugriff) -> dict:
+def pin_loeschen(db: Session, zugriff: Zugriff) -> IchBenutzer:
     benutzer = _eigener_benutzer(db, zugriff)
     benutzer.Pin_Hash = None
     db.commit()
     return ich_benutzer(db, benutzer)
 
 
-def oidc_trennen(db: Session, zugriff: Zugriff) -> dict:
+def oidc_trennen(db: Session, zugriff: Zugriff) -> IchBenutzer:
     benutzer = _eigener_benutzer(db, zugriff)
     if not benutzer.Passwort_Hash:
         raise AnmeldeFehler(409, "kein_passwort")

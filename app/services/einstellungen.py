@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.db.session import SessionLocal
 from app.models.einstellung import Einstellung
+from app.schemas.einstellungen import EinstellungRead
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +63,9 @@ VERLEIH_STARTSTATUS_TEXT = (
     "wird automatisch gesetzt, sobald alle Bindungen geprüft sind. Unterwegs: gilt als heute abgeholt."
 )
 
+# Format des „Fertig bis“-Datums auf dem Skiservice-Etikett, siehe app/utils/skiEttiket.py
+ETIKETT_DATUM_OPTIONEN = ["datum", "datum_kurz", "wt_datum_kurz", "wt_datum", "wochentag_datum_kurz", "wochentag"]
+
 # Längster Countdown am Hardware-Scanner in Sekunden
 SCANNER_COUNTDOWN_MAX = 60
 
@@ -93,6 +97,9 @@ DEFINITIONEN: list[EinstellungDefinition] = [
     EinstellungDefinition("LABELFARBE", "drucker", "Etikettenrolle", typ="auswahl", standard="schwarz",
                           optionen=["schwarz", "rotschwarz"],
                           beschreibung="Rot/Schwarz (z.B. DK-22251) gibt es nur in 62 mm. Gedruckt wird in Schwarz."),
+    EinstellungDefinition("LABEL_DATUMSFORMAT", "drucker", "Datum auf dem Etikett", typ="auswahl",
+                          standard="datum", optionen=ETIKETT_DATUM_OPTIONEN,
+                          beschreibung="Format des „Fertig bis“-Datums auf dem Skiservice-Etikett."),
     EinstellungDefinition("PRINTSAISONVERLEIHCREATION", "drucker", "Etiketten beim Anlegen eines Verleihs drucken",
                           typ="bool", standard=False),
 
@@ -287,23 +294,23 @@ def hole(schluessel: str) -> Any:
     return _umwandeln(definition, werte.get(schluessel))
 
 
-def alle_fuer_anzeige() -> list[dict]:
+def alle_fuer_anzeige() -> list[EinstellungRead]:
     """Alle Einstellungen für das Center. Geheime Werte werden nie zurückgegeben, nur ob sie gesetzt sind."""
     werte = _lade_cache()
     ergebnis = []
     for d in DEFINITIONEN:
         gespeichert = werte.get(d.schluessel)
-        ergebnis.append({
-            "schluessel": d.schluessel,
-            "gruppe": d.gruppe,
-            "gruppe_bezeichnung": GRUPPEN[d.gruppe],
-            "bezeichnung": d.bezeichnung,
-            "beschreibung": d.beschreibung,
-            "typ": d.typ,
-            "optionen": d.optionen,
-            "wert": None if d.geheim else _umwandeln(d, gespeichert),
-            "gesetzt": bool(gespeichert),
-        })
+        ergebnis.append(EinstellungRead(
+            schluessel=d.schluessel,
+            gruppe=d.gruppe,
+            gruppe_bezeichnung=GRUPPEN[d.gruppe],
+            bezeichnung=d.bezeichnung,
+            beschreibung=d.beschreibung,
+            typ=d.typ,
+            optionen=d.optionen,
+            wert=None if d.geheim else _umwandeln(d, gespeichert),
+            gesetzt=bool(gespeichert),
+        ))
     return ergebnis
 
 

@@ -7,7 +7,8 @@ from app.schemas.materialski import (
     SkiArtRead, SkiArtBase, SkiArtUpdate, VerleihSkiHerstellerRead, VerleihSkiHerstellerBase, VerleihSkiHerstellerUpdate,
     VerleihSkiModellBase, VerleihSkiModellRead, VerleihSkiModellUpdate,
 )
-from app.schemas.materialverwendung import Ausmustern, LoeschErgebnis, StammdatenVerwendung, VerleihVerwendung
+from app.schemas.antwort import Erfolg
+from app.schemas.materialverwendung import Ausmustern, StammdatenVerwendung, VerleihVerwendung
 from app.schemas.materialdetails import SkiDetails, SkiServiceCreate, SkiServiceRead, SkiServiceUpdate
 from app.models.materialski import SkiArt, VerleihSkiHersteller, VerleihSkiModell
 from app.models.materialskiservice import VerleihSkiService
@@ -43,10 +44,6 @@ def _service_oder_404(db: Session, service_id: int):
         raise HTTPException(status_code=404, detail="Service nicht gefunden")
     return service
 
-
-@router.get("/test")
-async def test():
-    return {"message": "Materialski API is working!"}
 
 @router.get("/eigen", response_model=list[EigenSkiRead])
 def get_eigen_ski(skinr: str, db: Session = Depends(get_db)):
@@ -123,13 +120,13 @@ def aendere_ski_service(service_id: int, daten: SkiServiceUpdate, db: Session = 
         raise HTTPException(status_code=400, detail="Die Bezeichnung darf nicht leer sein.")
     return materialerloes.aendere_service(db, _service_oder_404(db, service_id), daten)
 
-@router.delete("/service/{service_id}", response_model=LoeschErgebnis)
+@router.delete("/service/{service_id}", response_model=Erfolg)
 def loesche_ski_service(service_id: int, db: Session = Depends(get_db)):
     """
     Löscht einen Service am Leihski.
     """
     materialerloes.loesche_service(db, _service_oder_404(db, service_id))
-    return {"success": True}
+    return Erfolg()
 
 @router.patch("/eigen/{ski_id}/ausgemustert", response_model=EigenSkiRead)
 def ausmustern_eigen_ski(ski_id: int, daten: Ausmustern, db: Session = Depends(get_db)):
@@ -138,7 +135,7 @@ def ausmustern_eigen_ski(ski_id: int, daten: Ausmustern, db: Session = Depends(g
     """
     return materialverwendung.setze_ausgemustert(db, _ski_oder_404(db, ski_id), daten.Ausgemustert)
 
-@router.delete("/eigen/{ski_id}", response_model=LoeschErgebnis)
+@router.delete("/eigen/{ski_id}", response_model=Erfolg)
 def loesche_eigen_ski(ski_id: int, db: Session = Depends(get_db)):
     """
     Löscht einen Ski endgültig. Nur möglich, wenn er in keinem Verleih steckt.
@@ -147,7 +144,7 @@ def loesche_eigen_ski(ski_id: int, db: Session = Depends(get_db)):
         crud_materialski.loesche_eigen_ski(db, _ski_oder_404(db, ski_id))
     except MaterialKonflikt as e:
         _fehler(e)
-    return {"success": True}
+    return Erfolg()
 
 
 # --- Hersteller ---
@@ -180,7 +177,7 @@ def aendere_hersteller(hersteller_id: int, daten: VerleihSkiHerstellerUpdate, db
 def verwendung_hersteller(hersteller_id: int, db: Session = Depends(get_db)):
     return crud_materialski.verwendung_hersteller(db, hersteller_id)
 
-@router.delete("/hersteller/{hersteller_id}", response_model=LoeschErgebnis)
+@router.delete("/hersteller/{hersteller_id}", response_model=Erfolg)
 def loesche_hersteller(hersteller_id: int, db: Session = Depends(get_db)):
     """
     Löscht einen Hersteller. Nur möglich, wenn kein Modell darauf verweist.
@@ -192,7 +189,7 @@ def loesche_hersteller(hersteller_id: int, db: Session = Depends(get_db)):
         crud_materialski.loesche_hersteller(db, hersteller)
     except MaterialKonflikt as e:
         _fehler(e)
-    return {"success": True}
+    return Erfolg()
 
 
 # --- Skiart ---
@@ -228,7 +225,7 @@ def aendere_skiart(art_id: int, daten: SkiArtUpdate, db: Session = Depends(get_d
 def verwendung_skiart(art_id: int, db: Session = Depends(get_db)):
     return crud_materialski.verwendung_skiart(db, art_id)
 
-@router.delete("/art/{art_id}", response_model=LoeschErgebnis)
+@router.delete("/art/{art_id}", response_model=Erfolg)
 def loesche_skiart(art_id: int, db: Session = Depends(get_db)):
     """
     Löscht eine Skiart. Nur möglich, wenn weder Modelle noch Saisonverleih-Preise darauf verweisen.
@@ -240,7 +237,7 @@ def loesche_skiart(art_id: int, db: Session = Depends(get_db)):
         crud_materialski.loesche_skiart(db, art)
     except MaterialKonflikt as e:
         _fehler(e)
-    return {"success": True}
+    return Erfolg()
 
 
 # --- Modelle ---
@@ -273,7 +270,7 @@ def aendere_ski_modell(modell_id: int, daten: VerleihSkiModellUpdate, db: Sessio
 def verwendung_ski_modell(modell_id: int, db: Session = Depends(get_db)):
     return crud_materialski.verwendung_ski_modell(db, modell_id)
 
-@router.delete("/modell/{modell_id}", response_model=LoeschErgebnis)
+@router.delete("/modell/{modell_id}", response_model=Erfolg)
 def loesche_ski_modell(modell_id: int, db: Session = Depends(get_db)):
     """
     Löscht ein Skimodell. Nur möglich, wenn kein Ski darauf verweist.
@@ -285,4 +282,4 @@ def loesche_ski_modell(modell_id: int, db: Session = Depends(get_db)):
         crud_materialski.loesche_ski_modell(db, modell)
     except MaterialKonflikt as e:
         _fehler(e)
-    return {"success": True}
+    return Erfolg()

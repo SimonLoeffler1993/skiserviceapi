@@ -10,6 +10,8 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.models.saisonverleih import SaisonVerleih, SaisonVerleihMaterial
 from app.models.skiservice import Auftrag, Ski
+from app.schemas.werkstatt import (VerleihStatusZahlen, WerkstattAuswertung, WerkstattSki, WerkstattVerleih,
+                                   WerkstattVerleihZahlen, Zeitraum)
 
 VERLEIH_STATUS = ("vorbereitung", "vorbereitet", "unterwegs", "zurueck")
 
@@ -30,22 +32,18 @@ def _kunde_name(kunde) -> str:
     return ", ".join(t for t in (kunde.Nachname, kunde.Vorname) if t) or "Ohne Kunde"
 
 
-def _zaehle(zeitraum: dict, am: Optional[date], heute: date) -> None:
+def _zaehle(zeitraum: Zeitraum, am: Optional[date], heute: date) -> None:
     """Ein erledigtes Teil in heute / woche / saison einsortieren."""
-    zeitraum["saison"] += 1
+    zeitraum.saison += 1
     if am is None:
         return
     if am == heute:
-        zeitraum["heute"] += 1
+        zeitraum.heute += 1
     if heute - timedelta(days=6) <= am <= heute:
-        zeitraum["woche"] += 1
+        zeitraum.woche += 1
 
 
-def _neuer_zeitraum() -> dict:
-    return {"heute": 0, "woche": 0, "saison": 0}
-
-
-def offene_ski(db: Session, saison_id: int) -> list[dict]:
+def offene_ski(db: Session, saison_id: int) -> list[WerkstattSki]:
     """Ski der Saison, deren Leistung oder Bindungscheck noch offen ist. Dringendste zuerst."""
     service_offen = or_(Ski.status.is_(None), Ski.status != 1)
     bindung_offen = and_(Ski.bindung_check.is_(True), or_(Ski.bindung_status.is_(None), Ski.bindung_status.is_(False)))
@@ -63,25 +61,25 @@ def offene_ski(db: Session, saison_id: int) -> list[dict]:
     ergebnis = []
     for ski in skis:
         auftrag = ski.auftrag
-        ergebnis.append({
-            "ski_id": ski.id,
-            "ski_name": ski.name,
-            "auftrag_id": auftrag.id,
-            "auftrag_name": auftrag.name,
-            "kunde_name": _kunde_name(auftrag.kunde),
-            "service": ski.service,
-            "komentar": ski.komentar,
-            "service_offen": ski.status != 1,
-            "bindung_offen": bool(ski.bindung_check) and not ski.bindung_status,
-            "abhol_date": auftrag.abhol_date,
-        })
+        ergebnis.append(WerkstattSki(
+            ski_id=ski.id,
+            ski_name=ski.name,
+            auftrag_id=auftrag.id,
+            auftrag_name=auftrag.name,
+            kunde_name=_kunde_name(auftrag.kunde),
+            service=ski.service,
+            komentar=ski.komentar,
+            service_offen=ski.status != 1,
+            bindung_offen=bool(ski.bindung_check) and not ski.bindung_status,
+            abhol_date=auftrag.abhol_date,
+        ))
 
     # Nach Fertig-bis-Datum, ohne Datum ans Ende, dann nach Auftrag und Ski
-    ergebnis.sort(key=lambda e: (_text_datum(e["abhol_date"]) or date.max, e["auftrag_id"], e["ski_id"]))
+    ergebnis.sort(key=lambda e: (_text_datum(e.abhol_date) or date.max, e.auftrag_id, e.ski_id))
     return ergebnis
 
 
-def offene_verleihe(db: Session, saison_id: int) -> list[dict]:
+def offene_verleihe(db: Session, saison_id: int) -> list[WerkstattVerleih]:
     """Verleihe in Vorbereitung (Bindungen noch nicht alle geprüft), früheste zuerst."""
     verleihe = (
         db.query(SaisonVerleih)
@@ -91,26 +89,26 @@ def offene_verleihe(db: Session, saison_id: int) -> list[dict]:
         .all()
     )
     return [
-        {
-            "ID": verleih.ID,
-            "Name": verleih.Name,
-            "Art": verleih.Art,
-            "kunde_name": _kunde_name(verleih.Kunde),
-            "Start_Am": verleih.Start_Am,
-            "Ende_Am": verleih.Ende_Am,
-            "material_gesamt": len(verleih.Material),
-            "material_geprueft": sum(1 for m in verleih.Material if m.BindungGeprueft),
-        }
+        WerkstattVerleih(
+            ID=verleih.ID,
+            Name=verleih.Name,
+            Art=verleih.Art,
+            kunde_name=_kunde_name(verleih.Kunde),
+            Start_Am=verleih.Start_Am,
+            Ende_Am=verleih.Ende_Am,
+            material_gesamt=len(verleih.Material),
+            material_geprueft=sum(1 for m in verleih.Material if m.BindungGeprueft),
+        )
         for verleih in verleihe
     ]
 
 
-def auswertung(db: Session, saison_id: int) -> dict:
+def auswertung(db: Session, saison_id: int) -> WerkstattAuswertung:
     """Wie viele Ski eingestellt wurden und wie viele einen Service bekommen haben."""
     heute = date.today()
 
-    eingestellt_service = _neuer_zeitraum()
-    service_fertig = _neuer_zeitraum()
+    eingestellt_service = Zeitraum()
+    service_fertig = Zeitraum()
     ski_gesamt = bindung_gesamt = service_offen = bindung_offen = 0
 
     zeilen = (
@@ -133,7 +131,7 @@ def auswertung(db: Session, saison_id: int) -> dict:
             elif not abgeholt:
                 bindung_offen += 1
 
-    eingestellt_verleih = _neuer_zeitraum()
+    eingestellt_verleih = Zeitraum()
     verleih_material_gesamt = verleih_bindung_offen = 0
     material = (
         db.query(SaisonVerleihMaterial.BindungGeprueft, SaisonVerleihMaterial.BindungGeprueft_Am, SaisonVerleih.Status)
@@ -148,25 +146,22 @@ def auswertung(db: Session, saison_id: int) -> dict:
         elif status == "vorbereitung":
             verleih_bindung_offen += 1
 
-    return {
-        "eingestellt_service": eingestellt_service,
-        "eingestellt_verleih": eingestellt_verleih,
-        "service_fertig": service_fertig,
-        "ski_gesamt": ski_gesamt,
-        "bindung_gesamt": bindung_gesamt,
-        "service_offen": service_offen,
-        "bindung_offen": bindung_offen,
-        "verleih_material_gesamt": verleih_material_gesamt,
-        "verleih_bindung_offen": verleih_bindung_offen,
-    }
+    return WerkstattAuswertung(
+        eingestellt_service=eingestellt_service,
+        eingestellt_verleih=eingestellt_verleih,
+        service_fertig=service_fertig,
+        ski_gesamt=ski_gesamt,
+        bindung_gesamt=bindung_gesamt,
+        service_offen=service_offen,
+        bindung_offen=bindung_offen,
+        verleih_material_gesamt=verleih_material_gesamt,
+        verleih_bindung_offen=verleih_bindung_offen,
+    )
 
 
-def verleih_zahlen(db: Session, saison_id: int) -> dict:
+def verleih_zahlen(db: Session, saison_id: int) -> WerkstattVerleihZahlen:
     """Anzahl der Verleihe je Art und Status, dazu unbezahlte und fällige Rückgaben."""
-    def leer() -> dict:
-        return {**{status: 0 for status in VERLEIH_STATUS}, "gesamt": 0, "unbezahlt": 0, "rueckgabe_faellig": 0}
-
-    zahlen = {"saison": leer(), "tag": leer()}
+    zahlen = {"saison": VerleihStatusZahlen(), "tag": VerleihStatusZahlen()}
 
     je_status = (
         db.query(SaisonVerleih.Art, SaisonVerleih.Status, func.count(SaisonVerleih.ID))
@@ -177,9 +172,9 @@ def verleih_zahlen(db: Session, saison_id: int) -> dict:
     for art, status, anzahl in je_status:
         if art not in zahlen:
             continue
-        zahlen[art]["gesamt"] += anzahl
+        zahlen[art].gesamt += anzahl
         if status in VERLEIH_STATUS:
-            zahlen[art][status] += anzahl
+            setattr(zahlen[art], status, getattr(zahlen[art], status) + anzahl)
 
     unbezahlt = (
         db.query(SaisonVerleih.Art, func.count(SaisonVerleih.ID))
@@ -190,9 +185,9 @@ def verleih_zahlen(db: Session, saison_id: int) -> dict:
     )
     for art, anzahl in unbezahlt:
         if art in zahlen:
-            zahlen[art]["unbezahlt"] = anzahl
+            zahlen[art].unbezahlt = anzahl
 
-    zahlen["tag"]["rueckgabe_faellig"] = (
+    zahlen["tag"].rueckgabe_faellig = (
         db.query(func.count(SaisonVerleih.ID))
         .filter(
             SaisonVerleih.Saison_ID == saison_id,
@@ -203,4 +198,4 @@ def verleih_zahlen(db: Session, saison_id: int) -> dict:
         .scalar()
     ) or 0
 
-    return zahlen
+    return WerkstattVerleihZahlen(**zahlen)

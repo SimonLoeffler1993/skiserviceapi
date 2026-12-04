@@ -7,7 +7,7 @@ from app.crud import saison as crud_saison
 from app.crud import werkstatt as crud_werkstatt
 from app.db.deps import get_db
 from app.models.saison import Saison
-from app.schemas.werkstatt import WerkstattUebersicht
+from app.schemas.werkstatt import WerkstattSaison, WerkstattUebersicht
 
 router = APIRouter(
     prefix="/werkstatt",
@@ -27,10 +27,10 @@ def get_uebersicht(saisonID: Optional[int] = None, db: Session = Depends(get_db)
     if saison is None:
         raise HTTPException(status_code=404, detail="Saison nicht gefunden.")
 
-    return {
-        "saison": {"ID": saison.ID, "Name": saison.Name},
-        "ski_offen": crud_werkstatt.offene_ski(db, saison.ID),
-        "verleih_offen": crud_werkstatt.offene_verleihe(db, saison.ID),
-        "auswertung": crud_werkstatt.auswertung(db, saison.ID),
-        "verleih": crud_werkstatt.verleih_zahlen(db, saison.ID),
-    }
+    return WerkstattUebersicht(
+        saison=WerkstattSaison(ID=saison.ID, Name=saison.Name),
+        ski_offen=crud_werkstatt.offene_ski(db, saison.ID),
+        verleih_offen=crud_werkstatt.offene_verleihe(db, saison.ID),
+        auswertung=crud_werkstatt.auswertung(db, saison.ID),
+        verleih=crud_werkstatt.verleih_zahlen(db, saison.ID),
+    )

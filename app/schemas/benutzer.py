@@ -17,6 +17,14 @@ class OidcStatus(BaseModel):
     button_text: str
 
 
+class OidcTestInfo(BaseModel):
+    """Ergebnis von „Verbindung testen“ (OIDC) im Center."""
+    anbieter: str
+    issuer: str
+    authorization_endpoint: str
+    redirect_uri: str
+
+
 class OhneAnmeldung(BaseModel):
     # Ohne Anmeldung alles ansehen bzw. diese Rechte (Übergang: True / ["*"])
     lesen: bool
@@ -123,6 +131,12 @@ class AnmeldeAntwort(BaseModel):
     bediener_token: str
     benutzer: IchBenutzer
     geraet: IchGeraet
+
+
+class BedienerAbmeldenAntwort(BaseModel):
+    success: bool = True
+    # True, wenn mit dem Bediener auch die persönliche Gerätesitzung endete
+    geraet_abgemeldet: bool
 
 
 class Kachel(BaseModel):

@@ -3,6 +3,7 @@ from app.core.zugriff import ANONYM, Zugriff, angemeldet, darf_anonym_lesen, ger
 from sqlalchemy.orm import Session
 
 from app.api.v1.health import health_antwort
+from app.schemas.health import HealthAntwort, MeldenAntwort
 from app.schemas.scanner import ScanAntwort, ScannerGeraet, ScannerMeldung, ScannerRead
 from app.services.scanner import scan_auswerten
 from app.utils.scannerregister import ScannerUnbekannt, UpdateNichtMoeglich, scanner_register
@@ -14,10 +15,6 @@ router = APIRouter(
     tags=["Scanner"],
     responses={404: {"description": "Not found"}},
 )
-
-@router.get("/test", dependencies=[Depends(angemeldet)])
-async def test():
-    return {"message": "Skiscanner API is working!"}
 
 @router.post("/scan", response_model=ScanAntwort)
 async def scan(scanner_data: ScannerRead, db: Session = Depends(get_db),
@@ -31,7 +28,7 @@ async def scan(scanner_data: ScannerRead, db: Session = Depends(get_db),
     return await scan_auswerten(db, scanner_data)
 
 
-@router.post("/melden")
+@router.post("/melden", response_model=MeldenAntwort, response_model_exclude_none=True, responses={503: {"model": HealthAntwort}})
 def melden(meldung: ScannerMeldung, db: Session = Depends(get_db),
            zugriff: Zugriff = Depends(geraet_oder_angemeldet("scanner"))):
     """
@@ -42,10 +39,12 @@ def melden(meldung: ScannerMeldung, db: Session = Depends(get_db),
     """
     antwort = health_antwort(db)
     # Bei einem Datenbankfehler (503) bleibt die Anforderung für die nächste Meldung stehen
-    if scanner_register.melden(meldung, health_check=isinstance(antwort, dict),
-                               schluessel=zugriff.schluessel.name if zugriff.schluessel else None):
-        antwort["update"] = True
-    return antwort
+    datenbank_ok = isinstance(antwort, HealthAntwort)
+    update = scanner_register.melden(meldung, health_check=datenbank_ok,
+                                     schluessel=zugriff.schluessel.name if zugriff.schluessel else None)
+    if not datenbank_ok:
+        return antwort
+    return MeldenAntwort(**dict(antwort), update=True if update else None)
 
 
 @router.get("/geraete", response_model=list[ScannerGeraet], dependencies=[Depends(angemeldet)])

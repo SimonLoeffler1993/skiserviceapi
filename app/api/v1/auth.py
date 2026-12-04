@@ -4,12 +4,13 @@ from sqlalchemy.orm import Session
 
 from app.core.zugriff import Zugriff, benutzer_noetig, hole_zugriff, nur_geraetesitzung
 from app.db.deps import get_db
-from app.schemas.benutzer import (AnmeldeAntwort, AnmeldenAnfrage, AuthStatus, EigenePin, EigenesPasswort,
+from app.schemas.benutzer import (AnmeldeAntwort, AnmeldenAnfrage, AuthStatus, BedienerAbmeldenAntwort, EigenePin, EigenesPasswort,
                                   EinrichtungAnfrage, GeraetAnmelden, GeraetOidc, GeraetPruefung, IchAntwort, IchGeraet, IchBenutzer, Kachel,
                                   OidcEinloesen, OidcUrl, OidcVerknuepfen, PinAnmeldung, TicketAnfrage,
                                   TicketAntwort)
 from app.services import anmeldung, oidc
 from app.services.anmeldung import AnmeldeFehler
+from app.schemas.antwort import Erfolg
 
 # Öffentlich bzw. je Route geschützt, siehe app/core/zugriff.py
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -99,17 +100,17 @@ def ich(zugriff: Zugriff = Depends(hole_zugriff), db: Session = Depends(get_db))
     return anmeldung.ich(db, zugriff)
 
 
-@router.post("/bediener/abmelden")
+@router.post("/bediener/abmelden", response_model=BedienerAbmeldenAntwort)
 def bediener_abmelden(zugriff: Zugriff = Depends(hole_zugriff), db: Session = Depends(get_db)):
     """Meldet den Bediener ab. Ein dauerhaft angemeldetes Gerät bleibt angemeldet, eine persönliche Anmeldung endet."""
-    return {"success": True, "geraet_abgemeldet": anmeldung.bediener_abmelden(db, zugriff)}
+    return BedienerAbmeldenAntwort(geraet_abgemeldet=anmeldung.bediener_abmelden(db, zugriff))
 
 
-@router.post("/abmelden")
+@router.post("/abmelden", response_model=Erfolg)
 def abmelden(zugriff: Zugriff = Depends(hole_zugriff), db: Session = Depends(get_db)):
     """Meldet das ganze Gerät ab."""
     anmeldung.geraet_abmelden(db, zugriff)
-    return {"success": True}
+    return Erfolg()
 
 
 @router.post("/geraet/anmelden", response_model=IchGeraet)
@@ -124,8 +125,8 @@ def geraet_oidc(daten: GeraetOidc, zugriff: Zugriff = Depends(benutzer_noetig), 
     """Wie /geraet/anmelden, bestätigt über den OIDC-Anbieter. Rückkehr mit ?geraet_angemeldet=1 bzw. ?fehler=…"""
     _ausfuehren(anmeldung.geraet_pruefen, db, zugriff)
     try:
-        return {"url": oidc.start_url(daten.ziel, geraet={
-            "benutzer_id": zugriff.benutzer.id, "geraet_id": zugriff.geraet.id, "name": daten.name})}
+        return OidcUrl(url=oidc.start_url(daten.ziel, geraet={
+            "benutzer_id": zugriff.benutzer.id, "geraet_id": zugriff.geraet.id, "name": daten.name}))
     except oidc.OidcFehler as e:
         raise HTTPException(status_code=400, detail=e.text)
 
@@ -150,7 +151,7 @@ def eigene_pin_loeschen(zugriff: Zugriff = Depends(benutzer_noetig), db: Session
 def eigenes_oidc_verknuepfen(daten: OidcVerknuepfen, zugriff: Zugriff = Depends(benutzer_noetig)):
     """URL zum Anbieter, um das eigene Konto zu verknüpfen. Rückkehr mit ?verknuepft=1 bzw. ?fehler=…"""
     try:
-        return {"url": oidc.start_url(daten.ziel, verknuepfen_benutzer_id=zugriff.benutzer.id)}
+        return OidcUrl(url=oidc.start_url(daten.ziel, verknuepfen_benutzer_id=zugriff.benutzer.id))
     except oidc.OidcFehler as e:
         raise HTTPException(status_code=400, detail=e.text)
 
@@ -164,7 +165,7 @@ def eigenes_oidc_trennen(zugriff: Zugriff = Depends(benutzer_noetig), db: Sessio
 def ticket(daten: TicketAnfrage, zugriff: Zugriff = Depends(hole_zugriff)):
     """Kurzzeit-Ticket für WebSocket, EventSource oder PDF-Link: ?ticket=… an genau diesen Pfad hängen."""
     ticket_wert = _ausfuehren(anmeldung.ticket, zugriff, daten.pfad)
-    return {"ticket": ticket_wert, "gueltig_sekunden": 120}
+    return TicketAntwort(ticket=ticket_wert, gueltig_sekunden=120)
 
 
 @router.get("/geraet", response_model=GeraetPruefung)
@@ -172,4 +173,4 @@ def geraet(zugriff: Zugriff = Depends(hole_zugriff)):
     """Prüft einen Geräteschlüssel (X-Geraete-Schluessel), z.B. für „API testen“ am Scanner."""
     if zugriff.schluessel is None:
         raise HTTPException(status_code=401, detail="geraeteschluessel_noetig")
-    return {"name": zugriff.schluessel.name, "bereich": zugriff.schluessel.bereich}
+    return GeraetPruefung(name=zugriff.schluessel.name, bereich=zugriff.schluessel.bereich)

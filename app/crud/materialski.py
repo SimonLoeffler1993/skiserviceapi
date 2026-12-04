@@ -3,6 +3,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.crud import materialverwendung as verwendung
+from app.schemas.materialverwendung import StammdatenVerwendung, VerleihVerwendung
 from app.crud.materialverwendung import MaterialKonflikt, MaterialUngueltig
 from app.models.materialski import EigenSki, VerleihSkiHersteller, SkiArt, VerleihSkiModell
 from app.models.saisonverleih import SaisonVerleihMaterial, SkiSaisonverleihPreise
@@ -86,7 +87,7 @@ def aendere_eigen_ski(db: Session, ski_id: int, daten: EigenSkiUpdate):
     return ski, umgestellt
 
 
-def verwendung_eigen_ski(db: Session, ski: EigenSki) -> list[dict]:
+def verwendung_eigen_ski(db: Session, ski: EigenSki) -> list[VerleihVerwendung]:
     return verwendung.verwendung(db, SaisonVerleihMaterial.skinr == ski.SkiNr)
 
 
@@ -118,14 +119,14 @@ def aendere_hersteller(db: Session, hersteller_id: int, daten: VerleihSkiHerstel
     db.refresh(hersteller)
     return hersteller
 
-def verwendung_hersteller(db: Session, hersteller_id: int) -> dict:
+def verwendung_hersteller(db: Session, hersteller_id: int) -> StammdatenVerwendung:
     modelle = db.query(VerleihSkiModell).filter(VerleihSkiModell.Hersteller_ID == hersteller_id).order_by(VerleihSkiModell.Modell).all()
-    return {"Anzahl": len(modelle), "Beispiele": [m.Modell or "?" for m in modelle[:5]]}
+    return StammdatenVerwendung(Anzahl=len(modelle), Beispiele=[m.Modell or "?" for m in modelle[:5]])
 
 def loesche_hersteller(db: Session, hersteller: VerleihSkiHersteller):
     benutzt = verwendung_hersteller(db, hersteller.ID)
-    if benutzt["Anzahl"]:
-        raise MaterialKonflikt(f"Wird noch von {benutzt['Anzahl']} {'Modell' if benutzt['Anzahl'] == 1 else 'Modellen'} verwendet und kann nicht gelöscht werden.")
+    if benutzt.Anzahl:
+        raise MaterialKonflikt(f"Wird noch von {benutzt.Anzahl} {'Modell' if benutzt.Anzahl == 1 else 'Modellen'} verwendet und kann nicht gelöscht werden.")
     db.delete(hersteller)
     db.commit()
 
@@ -164,12 +165,12 @@ def aendere_skiart(db: Session, art_id: int, daten: SkiArtUpdate):
     db.refresh(art)
     return art
 
-def verwendung_skiart(db: Session, art_id: int) -> dict:
+def verwendung_skiart(db: Session, art_id: int) -> StammdatenVerwendung:
     """Modelle und Saisonverleih-Preise (ohne Fremdschlüssel), die auf die Skiart verweisen."""
     modelle = db.query(VerleihSkiModell).filter(VerleihSkiModell.Art_ID == art_id).order_by(VerleihSkiModell.Modell).all()
     preise = db.query(SkiSaisonverleihPreise).filter(SkiSaisonverleihPreise.SkiArt_ID == art_id).all()
     beispiele = [m.Modell or "?" for m in modelle] + [f"Preis {p.Bezeichnung}" for p in preise]
-    return {"Anzahl": len(modelle) + len(preise), "Beispiele": beispiele[:5]}
+    return StammdatenVerwendung(Anzahl=len(modelle) + len(preise), Beispiele=beispiele[:5])
 
 def loesche_skiart(db: Session, art: SkiArt):
     modelle = db.query(VerleihSkiModell).filter(VerleihSkiModell.Art_ID == art.ID).count()
@@ -217,13 +218,13 @@ def aendere_ski_modell(db: Session, modell_id: int, daten: VerleihSkiModellUpdat
     db.refresh(modell)
     return modell
 
-def verwendung_ski_modell(db: Session, modell_id: int) -> dict:
+def verwendung_ski_modell(db: Session, modell_id: int) -> StammdatenVerwendung:
     skis = db.query(EigenSki).filter(EigenSki.Modell_ID == modell_id).order_by(EigenSki.SkiNr).all()
-    return {"Anzahl": len(skis), "Beispiele": [s.SkiNr or "?" for s in skis[:5]]}
+    return StammdatenVerwendung(Anzahl=len(skis), Beispiele=[s.SkiNr or "?" for s in skis[:5]])
 
 def loesche_ski_modell(db: Session, modell: VerleihSkiModell):
     benutzt = verwendung_ski_modell(db, modell.ID)
-    if benutzt["Anzahl"]:
-        raise MaterialKonflikt(f"Wird noch von {benutzt['Anzahl']} Ski verwendet und kann nicht gelöscht werden.")
+    if benutzt.Anzahl:
+        raise MaterialKonflikt(f"Wird noch von {benutzt.Anzahl} Ski verwendet und kann nicht gelöscht werden.")
     db.delete(modell)
     db.commit()

@@ -59,7 +59,7 @@ def vorschau_mailvorlage(schluessel: str, daten: MailVorlageSpeichern):
         betreff, html = mailvorlagen.vorschau(schluessel, daten.betreff, daten.inhalt)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    return {"betreff": betreff, "html": html}
+    return MailVorlageVorschau(betreff=betreff, html=html)
 
 
 @router.post("/{schluessel}/test", response_model=TestErgebnis)
@@ -78,5 +78,5 @@ def teste_mailvorlage(schluessel: str, daten: TestMail):
     try:
         sendeMail(msg)
     except Exception as e:
-        return {"success": False, "message": f"Mail konnte nicht gesendet werden: {e}"}
-    return {"success": True, "message": f"Test-Mail an {daten.empfaenger} gesendet."}
+        return TestErgebnis(success=False, message=f"Mail konnte nicht gesendet werden: {e}")
+    return TestErgebnis(success=True, message=f"Test-Mail an {daten.empfaenger} gesendet.")

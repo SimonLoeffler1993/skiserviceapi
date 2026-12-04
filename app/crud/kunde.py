@@ -4,7 +4,7 @@ from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 from sqlalchemy.exc import SQLAlchemyError
 from app.models.kunde import SkiKunde
-from app.schemas.kunde import SkiKundeSpeichern
+from app.schemas.kunde import KundeErfasstErgebnis, KundeGespeichertErgebnis, SkiKundeSpeichern
 
 def get_kunde(db: Session, kunde_id: int):
     return db.query(SkiKunde).filter(SkiKunde.ID == kunde_id).first()
@@ -107,24 +107,15 @@ def erfassen_kunde(db: Session, kunde: SkiKundeSpeichern):
         db.commit()
         db.refresh(neuerKunde)
         db.close()
-        return {
-            "success": True,
-            "id":neuerKunde.ID
-            }
+        return KundeErfasstErgebnis(success=True, id=neuerKunde.ID)
     except SQLAlchemyError as e:
         print(f"Fehler beim Kunde Speichern: {e}")
-        return {
-            "success": False,
-            "id": None
-            }
+        return KundeErfasstErgebnis(success=False)
     
 def update_kunde(db: Session, kunde_id: int, kunde: SkiKundeSpeichern):
     existing_kunde = db.query(SkiKunde).filter(SkiKunde.ID == kunde_id).first()
     if not existing_kunde:
-        return {
-            "success": False,
-            "kunde": None
-        }
+        return KundeGespeichertErgebnis(success=False)
     existing_kunde.Vorname = kunde.Vorname
     existing_kunde.Nachname = kunde.Nachname
     existing_kunde.Strasse = kunde.Strasse
@@ -133,8 +124,5 @@ def update_kunde(db: Session, kunde_id: int, kunde: SkiKundeSpeichern):
     existing_kunde.Tel1 = kunde.Handy
     existing_kunde.Email = kunde.Email
     db.commit()
-    return {
-        "success": True,
-        "kunde": existing_kunde
-    }
+    return KundeGespeichertErgebnis(success=True, kunde=existing_kunde)
 

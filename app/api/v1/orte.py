@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
-from app.core.zugriff import angemeldet, geraet_oder_angemeldet
+from app.core.zugriff import geraet_oder_angemeldet
 from sqlalchemy.orm import Session
 
 from app.db.session import SessionLocal
@@ -13,10 +13,6 @@ router = APIRouter(
     tags=["orte"],
     responses={404: {"description": "Not found"}},
 )
-
-@router.get("/test", dependencies=[Depends(angemeldet)])
-async def test():
-    return {"test": "test"}
 
 @router.get("/getname", response_model=list[OrtOut], dependencies=[Depends(geraet_oder_angemeldet("terminal"))])
 async def getName(plz: str, db: Session = Depends(get_db)):
