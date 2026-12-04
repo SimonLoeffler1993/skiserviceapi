@@ -1,16 +1,16 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import Optional
 
 # --- Basis-Schemas (für Read & Write gemeinsam) ---
 
 class VerleihSkiHerstellerBase(BaseModel):
-    Name: str
+    Name: str = Field(max_length=100)
 
 class SkiArtBase(BaseModel):
-    Art: str
+    Art: str = Field(max_length=100)
 
 class VerleihSkiModellBase(BaseModel):
-    Modell: str
+    Modell: str = Field(max_length=100)
     Art_ID: int
     Hersteller_ID: int
 
@@ -19,8 +19,8 @@ class EigenSkiBase(BaseModel):
     Laenge: int
     VK: float
     EK: float
-    Saison: str
-    SkiNr: str
+    Saison: str = Field(max_length=50)
+    SkiNr: str = Field(max_length=50)
 
 # --- Read-Schemas (für GET-Anfragen) ---
 class VerleihSkiHerstellerRead(VerleihSkiHerstellerBase):
@@ -56,13 +56,13 @@ class EigenSkiRead(EigenSkiBase):
 
 # --- Bearbeiten (nur gesetzte Felder werden geändert) ---
 class VerleihSkiHerstellerUpdate(BaseModel):
-    Name: Optional[str] = None
+    Name: Optional[str] = Field(default=None, max_length=100)
 
 class SkiArtUpdate(BaseModel):
-    Art: Optional[str] = None
+    Art: Optional[str] = Field(default=None, max_length=100)
 
 class VerleihSkiModellUpdate(BaseModel):
-    Modell: Optional[str] = None
+    Modell: Optional[str] = Field(default=None, max_length=100)
     Art_ID: Optional[int] = None
     Hersteller_ID: Optional[int] = None
 
@@ -71,8 +71,8 @@ class EigenSkiUpdate(BaseModel):
     Laenge: Optional[int] = None
     VK: Optional[float] = None
     EK: Optional[float] = None
-    Saison: Optional[str] = None
-    SkiNr: Optional[str] = None
+    Saison: Optional[str] = Field(default=None, max_length=50)
+    SkiNr: Optional[str] = Field(default=None, max_length=50)
 
 class EigenSkiAenderung(EigenSkiRead):
     # Anzahl Verleihe, die auf die neue Ski-Nr. umgestellt wurden

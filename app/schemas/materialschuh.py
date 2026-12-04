@@ -3,7 +3,7 @@ from typing import Optional
 
 # --- Hersteller ---
 class VerleihSchuhHerstellerBase(BaseModel):
-    Name: str
+    Name: str = Field(max_length=100)
 
 class VerleihSchuhHerstellerRead(VerleihSchuhHerstellerBase):
     ID: int
@@ -14,7 +14,7 @@ class VerleihSchuhHerstellerRead(VerleihSchuhHerstellerBase):
 
 # --- Schuhmodell ---
 class VerleihSchuhModellBase(BaseModel):
-    Modell: str
+    Modell: str = Field(max_length=100)
     Jugend: bool
     Hersteller_ID: int
 
@@ -34,7 +34,7 @@ class EigenSchuhBase(BaseModel):
     Groese: float
     # Sohlenlänge in mm, optional
     Sohle: Optional[int] = Field(default=None, ge=150, le=400)
-    Saison: str
+    Saison: str = Field(max_length=50)
     VK: float
     EK: float
 
@@ -53,10 +53,10 @@ class EigenSchuhRead(EigenSchuhBase):
 
 # --- Bearbeiten (nur gesetzte Felder werden geändert) ---
 class VerleihSchuhHerstellerUpdate(BaseModel):
-    Name: Optional[str] = None
+    Name: Optional[str] = Field(default=None, max_length=100)
 
 class VerleihSchuhModellUpdate(BaseModel):
-    Modell: Optional[str] = None
+    Modell: Optional[str] = Field(default=None, max_length=100)
     Jugend: Optional[bool] = None
     Hersteller_ID: Optional[int] = None
 
@@ -66,6 +66,6 @@ class EigenSchuhUpdate(BaseModel):
     SchuhNr: Optional[str] = Field(default=None, max_length=50)
     Groese: Optional[float] = None
     Sohle: Optional[int] = Field(default=None, ge=150, le=400)
-    Saison: Optional[str] = None
+    Saison: Optional[str] = Field(default=None, max_length=50)
     VK: Optional[float] = None
     EK: Optional[float] = None

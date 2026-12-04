@@ -1,4 +1,8 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from sqlalchemy.exc import DataError
 from fastapi import Depends
 import logging
 from contextlib import asynccontextmanager
@@ -70,6 +74,30 @@ app = FastAPI(title="SkiApp API", version="0.0.1", lifespan=lifespan)
 logger = logging.getLogger(__name__)
 
 
+@app.exception_handler(RequestValidationError)
+async def eingabe_ungueltig(request: Request, fehler: RequestValidationError):
+    """Wie FastAPIs Standard (422, detail als Liste), nur zu lange Texte mit deutscher Meldung."""
+    fehlerliste = []
+    for eintrag in fehler.errors():
+        if eintrag.get("type") == "string_too_long":
+            feld = eintrag["loc"][-1] if eintrag.get("loc") else "Eingabe"
+            grenze = (eintrag.get("ctx") or {}).get("max_length")
+            eintrag = {**eintrag, "msg": f"{feld}: höchstens {grenze} Zeichen erlaubt."}
+        fehlerliste.append(eintrag)
+    return JSONResponse(status_code=422, content={"detail": jsonable_encoder(fehlerliste)})
+
+
+@app.exception_handler(DataError)
+async def zu_lange_eingabe(request: Request, fehler: DataError):
+    """
+    Sicherheitsnetz: passt ein Wert nicht in seine Spalte (z.B. Text zu lang),
+    meldet die Datenbank DataError. Statt 500 eine verständliche 422 zurückgeben.
+    Die Eingabe-Schemas sollten das vorher schon mit max_length abfangen.
+    """
+    logger.warning("Ungültige Eingabe für die Datenbank bei %s %s: %s", request.method, request.url.path, fehler.orig)
+    return JSONResponse(status_code=422, content={"detail": "Eine Eingabe ist zu lang oder ungültig."})
+
+
 # CORS nach ERLAUBTE_URSPRUENGE (Einstellungen → Benutzer & Anmeldung)
 app.add_middleware(EinstellungsCors)
 
@@ -101,7 +129,7 @@ app.include_router(saison.router, prefix=appPrefix)
 app.include_router(quittungen.router, prefix=appPrefix, dependencies=[Depends(angemeldet_ausser(("/pdf",)))])
 app.include_router(skiscanner.router, prefix=appPrefix)
 app.include_router(skiservice.router, prefix=appPrefix, dependencies=schreiben("skiservice.bearbeiten", ausser=(
-    "/preise", "/bindungsservice", "/neu", "/skifertig", "/bindungfertig", "/abgeholt", "/benachrichtigen")))
+    "/preise", "/preise/{preis_id}", "/bindungsservice", "/neu", "/skifertig", "/bindungfertig", "/abgeholt", "/benachrichtigen")))
 app.include_router(kasse.router, prefix=appPrefix, dependencies=ganz("kasse.kassieren"))
 app.include_router(einstellungen.router, prefix=appPrefix, dependencies=ganz("einstellungen.verwalten"))
 app.include_router(bindungsdaten.router, prefix=appPrefix, dependencies=schreiben("skiservice.bearbeiten"))

@@ -1,0 +1,135 @@
+{% set firma = firma | default({}) %}
+{% set firma_name = firma.name | default("Skiservice", true) %}
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Kundenbericht {{ bericht.kunde_name }}</title>
+<style>
+  @page {
+    size: A4;
+    margin: 18mm 16mm 20mm 16mm;
+    @bottom-left  { content: "{{ firma_name }} · Kundenbericht {{ bericht.kunde_name }}"; font-size: 8pt; color: #888; font-family: "DejaVu Sans", Arial, sans-serif; }
+    @bottom-right { content: "Seite " counter(page) " von " counter(pages); font-size: 8pt; color: #888; font-family: "DejaVu Sans", Arial, sans-serif; }
+  }
+  * { box-sizing: border-box; }
+  body { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 9.5pt; color: #1a1a1a; line-height: 1.4; }
+
+  .kopf { width: 100%; border-collapse: collapse; margin-bottom: 8mm; }
+  .kopf td { vertical-align: top; padding: 0; }
+  .firma-name { font-size: 15pt; font-weight: bold; }
+  .firma-adresse { font-size: 8.5pt; color: #555; margin-top: 2mm; }
+  .titel { text-align: right; }
+  .titel h1 { font-size: 18pt; margin: 0 0 2mm 0; letter-spacing: 1px; text-transform: uppercase; }
+  .titel .info { font-size: 9.5pt; color: #555; }
+
+  h2 { font-size: 11pt; text-transform: uppercase; letter-spacing: 0.5px; margin: 8mm 0 3mm 0; border-bottom: 2px solid #1a1a1a; padding-bottom: 1mm; }
+
+  table.liste { width: 100%; border-collapse: collapse; }
+  table.liste thead { display: table-header-group; }
+  table.liste th { background: #f0f0f0; text-align: left; font-size: 8pt; text-transform: uppercase; padding: 2mm; border-bottom: 1.5px solid #1a1a1a; }
+  table.liste td { padding: 1.8mm 2mm; border-bottom: 1px solid #e3e3e3; vertical-align: top; }
+  table.liste tr { page-break-inside: avoid; }
+  table.liste tr.gesamt td { font-weight: bold; border-top: 2px solid #1a1a1a; border-bottom: none; }
+  .r { text-align: right; white-space: nowrap; }
+  .c { text-align: center; white-space: nowrap; }
+
+  .kennzahlen { width: 100%; border-collapse: collapse; margin-bottom: 4mm; }
+  .kennzahlen td { border: 1px solid #ddd; padding: 2mm 3mm; width: 25%; }
+  .kennzahlen .label { display: block; font-size: 7.5pt; text-transform: uppercase; color: #777; }
+  .kennzahlen .wert { font-size: 11pt; font-weight: bold; }
+
+  .auftrag { page-break-inside: avoid; margin-bottom: 5mm; }
+  .auftrag-kopf { background: #fafafa; border: 1px solid #ddd; border-bottom: none; padding: 2mm 3mm; }
+  .auftrag-kopf .name { font-weight: bold; font-size: 10pt; }
+  .auftrag-kopf .meta { font-size: 8.5pt; color: #555; }
+  .offen { color: #b3261e; }
+  .leer { color: #777; font-style: italic; margin-top: 4mm; }
+</style>
+</head>
+<body>
+  <table class="kopf">
+    <tr>
+      <td>
+        <div class="firma-name">{{ firma_name }}</div>
+        <div class="firma-adresse">
+          {% if firma.strasse %}{{ firma.strasse }}<br>{% endif %}
+          {% if firma.ort %}{{ firma.ort }}<br>{% endif %}
+          {% if firma.telefon %}Tel. {{ firma.telefon }}{% endif %}{% if firma.telefon and firma.email %} · {% endif %}{% if firma.email %}{{ firma.email }}{% endif %}
+        </div>
+      </td>
+      <td class="titel">
+        <h1>Kundenbericht</h1>
+        <div class="info">{{ bericht.kunde_name }} (Nr. {{ bericht.kunde_id }})</div>
+        <div class="info">Zeitraum: {{ zeitraum }}</div>
+        <div class="info">Erstellt am {{ heute }}</div>
+      </td>
+    </tr>
+  </table>
+
+  {% if not bericht.auftraege %}
+    <p class="leer">Keine Skiservice-Aufträge im gewählten Zeitraum.</p>
+  {% else %}
+  <h2>Zusammenfassung</h2>
+  <table class="kennzahlen">
+    <tr>
+      <td><span class="label">Aufträge</span><span class="wert">{{ bericht.gesamt_auftraege }}</span></td>
+      <td><span class="label">Skis</span><span class="wert">{{ bericht.gesamt_skis }}</span></td>
+      <td><span class="label">Leistungen</span><span class="wert">{{ bericht.gesamt_leistungen }}</span></td>
+      <td><span class="label">Summe</span><span class="wert">{{ bericht.gesamt_summe | eur }}</span></td>
+    </tr>
+  </table>
+  <table class="liste">
+    <thead>
+      <tr><th>Service</th><th class="r">Erledigt</th><th class="r">Offen</th><th class="r">Gesamt</th><th class="r">Summe</th></tr>
+    </thead>
+    <tbody>
+      {% for s in bericht.zusammenfassung %}
+      <tr>
+        <td>{{ s.service }}</td>
+        <td class="r">{{ s.erledigt }}</td>
+        <td class="r">{{ s.offen }}</td>
+        <td class="r">{{ s.gesamt }}</td>
+        <td class="r">{{ s.summe | eur }}</td>
+      </tr>
+      {% endfor %}
+      <tr class="gesamt">
+        <td>Gesamt</td>
+        <td class="r">{{ bericht.zusammenfassung | sum(attribute="erledigt") }}</td>
+        <td class="r">{{ bericht.zusammenfassung | sum(attribute="offen") }}</td>
+        <td class="r">{{ bericht.gesamt_leistungen }}</td>
+        <td class="r">{{ bericht.gesamt_summe | eur }}</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>Aufträge</h2>
+  {% for a in bericht.auftraege %}
+  <div class="auftrag">
+    <div class="auftrag-kopf">
+      <span class="name">Auftrag {{ a.name or a.id }}</span>
+      <div class="meta">
+        Angenommen {{ a.angenommen | datum }} · {{ a.status }}{% if a.abgeholt_am %} am {{ a.abgeholt_am | datum }}{% endif %}
+        · {% if a.bezahlt %}bezahlt{% else %}<span class="offen">nicht bezahlt</span>{% endif %}
+      </div>
+    </div>
+    <table class="liste">
+      <thead>
+        <tr><th>Ski</th><th>Leistung</th><th class="r">Preis</th><th class="r">Erledigt am</th></tr>
+      </thead>
+      <tbody>
+        {% for l in a.leistungen %}
+        <tr>
+          <td>{{ l.ski_name }}</td>
+          <td>{{ l.leistung }}</td>
+          <td class="r">{{ l.preis | eur }}</td>
+          <td class="r">{% if l.erledigt %}{{ (l.erledigt_am | datum) or "erledigt" }}{% else %}<span class="offen">offen</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endfor %}
+  {% endif %}
+</body>
+</html>
