@@ -34,6 +34,8 @@ class EinstellungDefinition:
     standard: Any = ""
     beschreibung: str = ""
     optionen: list[str] = field(default_factory=list)
+    # Höchstlänge bei Textwerten, None = unbegrenzt
+    max_laenge: int | None = None
 
     @property
     def geheim(self) -> bool:
@@ -82,7 +84,7 @@ DEFINITIONEN: list[EinstellungDefinition] = [
     EinstellungDefinition("FIRMA_KLEINUNTERNEHMER", "firma", "Kleinunternehmer (§ 19 UStG)", typ="bool", standard=False),
 
     # Bankverbindung (Quittung, GiroCode bei Überweisung)
-    EinstellungDefinition("BANK_KONTOINHABER", "bank", "Kontoinhaber",
+    EinstellungDefinition("BANK_KONTOINHABER", "bank", "Kontoinhaber", max_laenge=70,
                           beschreibung="Leer = Firmenname. Höchstens 70 Zeichen (GiroCode)."),
     EinstellungDefinition("BANK_IBAN", "bank", "IBAN",
                           beschreibung="Steht auf der Quittung, bei Überweisung zusätzlich als QR-Code (GiroCode)."),
@@ -147,11 +149,11 @@ DEFINITIONEN: list[EinstellungDefinition] = [
     EinstellungDefinition("HOST", "anwendung", "Öffentliche Adresse", standard="https://ms-skiservice.de",
                           beschreibung="Basis für die QR-Codes auf den Skiservice Etiketten."),
     EinstellungDefinition("KUERZEL_SAISONVERLEIH", "anwendung", "Kürzel Saisonverleih Nummer", standard="SV",
-                          beschreibung="Ergibt z.B. 25/26SV12"),
+                          max_laenge=10, beschreibung="Ergibt z.B. 25/26SV12"),
     EinstellungDefinition("KUERZEL_TAGESVERLEIH", "anwendung", "Kürzel Tagesverleih Nummer", standard="TV",
-                          beschreibung="Ergibt z.B. 25/26TV3"),
+                          max_laenge=10, beschreibung="Ergibt z.B. 25/26TV3"),
     EinstellungDefinition("KUERZEL_SKISERVICE", "anwendung", "Kürzel Skiservice Nummer", standard="S",
-                          beschreibung="Ergibt z.B. 25/26S12"),
+                          max_laenge=10, beschreibung="Ergibt z.B. 25/26S12"),
     EinstellungDefinition("VERLEIH_STARTSTATUS_SAISON", "anwendung", "Status nach dem Anlegen eines Saisonverleihs",
                           typ="auswahl", standard="vorbereitung", optionen=VERLEIH_STARTSTATUS_OPTIONEN,
                           beschreibung=VERLEIH_STARTSTATUS_TEXT),
@@ -159,7 +161,7 @@ DEFINITIONEN: list[EinstellungDefinition] = [
                           typ="auswahl", standard="vorbereitung", optionen=VERLEIH_STARTSTATUS_OPTIONEN,
                           beschreibung=VERLEIH_STARTSTATUS_TEXT),
     EinstellungDefinition("KUERZEL_QUITTUNG", "anwendung", "Kürzel Quittungsnummer", standard="Q",
-                          beschreibung="Ergibt z.B. 25/26Q12"),
+                          max_laenge=10, beschreibung="Ergibt z.B. 25/26Q12"),
     EinstellungDefinition("KUNDEN_LETZTE_ANZAHL", "anwendung", "Anzahl letzte Kunden", typ="zahl", standard=5,
                           beschreibung="So viele zuletzt angelegte Kunden werden beim Anlegen von Skiservice und Verleih zur Auswahl angeboten."),
 
@@ -308,6 +310,7 @@ def alle_fuer_anzeige() -> list[EinstellungRead]:
             beschreibung=d.beschreibung,
             typ=d.typ,
             optionen=d.optionen,
+            max_laenge=d.max_laenge,
             wert=None if d.geheim else _umwandeln(d, gespeichert),
             gesetzt=bool(gespeichert),
         ))
@@ -342,8 +345,10 @@ def speichern(db: Session, werte: dict[str, Any]):
         raise ValueError("Die IBAN ist ungültig.")
     if werte.get("BANK_BIC") and len(werte["BANK_BIC"]) not in (8, 11):
         raise ValueError("Die BIC muss 8 oder 11 Zeichen lang sein.")
-    if isinstance(werte.get("BANK_KONTOINHABER"), str) and len(werte["BANK_KONTOINHABER"].strip()) > 70:
-        raise ValueError("Der Kontoinhaber darf höchstens 70 Zeichen lang sein.")
+    for schluessel, wert in werte.items():
+        definition = DEFINITION_NACH_SCHLUESSEL.get(schluessel)
+        if definition and definition.max_laenge and isinstance(wert, str) and len(wert.strip()) > definition.max_laenge:
+            raise ValueError(f"{definition.bezeichnung}: höchstens {definition.max_laenge} Zeichen.")
 
     # Erst alles prüfen, dann schreiben
     for schluessel, wert in werte.items():

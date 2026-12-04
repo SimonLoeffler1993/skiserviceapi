@@ -19,7 +19,7 @@ class EigenSkiBase(BaseModel):
     Laenge: int
     VK: float
     EK: float
-    Saison: str = Field(max_length=20)
+    Saison: str = Field(max_length=50)
     SkiNr: str = Field(max_length=50)
 
 # --- Read-Schemas (für GET-Anfragen) ---
@@ -71,7 +71,7 @@ class EigenSkiUpdate(BaseModel):
     Laenge: Optional[int] = None
     VK: Optional[float] = None
     EK: Optional[float] = None
-    Saison: Optional[str] = Field(default=None, max_length=20)
+    Saison: Optional[str] = Field(default=None, max_length=50)
     SkiNr: Optional[str] = Field(default=None, max_length=50)
 
 class EigenSkiAenderung(EigenSkiRead):

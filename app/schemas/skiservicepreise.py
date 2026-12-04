@@ -4,7 +4,7 @@ from typing import Optional
 class SkiServicePreiseBase(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
-    service: str = Field(alias="Service", max_length=50)
+    service: str = Field(alias="Service", max_length=100)
     preis: int = Field(alias="Preis")
     bindung: Optional[bool] = Field(default=None, alias="Bindung")
 

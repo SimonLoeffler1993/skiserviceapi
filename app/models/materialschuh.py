@@ -36,7 +36,7 @@ class EigenSchuh(Base):
     Groese: Mapped[Optional[float]] = mapped_column(Double)
     # Sohlenlänge in mm (optional), z.B. für die Bindungseinstellung
     Sohle: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-    Saison: Mapped[Optional[str]] = mapped_column(String(20))
+    Saison: Mapped[Optional[str]] = mapped_column(String(50))
     VK: Mapped[Optional[float]] = mapped_column(Double)
     EK: Mapped[Optional[float]] = mapped_column(Double)
     # Ausgemustert: nicht mehr verleihbar, bleibt aber für bestehende Verleihe erhalten

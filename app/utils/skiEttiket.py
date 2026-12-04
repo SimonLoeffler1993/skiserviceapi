@@ -306,8 +306,9 @@ class SkiEttiket:
         bloecke: list[tuple] = [
             (name, font_name, 10, None),
             (qrimg, None, 6, None),
-            (skiName, font_label, 11, None),
         ]
+        # Ski-Name kann mit langem Saisonnamen/Kürzel länger werden, deshalb auch umbrechen
+        bloecke += mehrzeilig(skiName, font_label, 11)
         bloecke += mehrzeilig(service, font_label, 12)
 
         if bindung:

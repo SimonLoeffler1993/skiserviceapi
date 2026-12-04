@@ -34,7 +34,7 @@ class EigenSchuhBase(BaseModel):
     Groese: float
     # Sohlenlänge in mm, optional
     Sohle: Optional[int] = Field(default=None, ge=150, le=400)
-    Saison: str = Field(max_length=20)
+    Saison: str = Field(max_length=50)
     VK: float
     EK: float
 
@@ -66,6 +66,6 @@ class EigenSchuhUpdate(BaseModel):
     SchuhNr: Optional[str] = Field(default=None, max_length=50)
     Groese: Optional[float] = None
     Sohle: Optional[int] = Field(default=None, ge=150, le=400)
-    Saison: Optional[str] = Field(default=None, max_length=20)
+    Saison: Optional[str] = Field(default=None, max_length=50)
     VK: Optional[float] = None
     EK: Optional[float] = None
