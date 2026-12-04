@@ -108,7 +108,7 @@ class IchGeraet(BaseModel):
 
 
 class GeraetAnmelden(BaseModel):
-    passwort: str = Field(max_length=200)
+    passwort: str = Field(max_length=256)
     name: Optional[str] = Field(default=None, max_length=100)
 
 
