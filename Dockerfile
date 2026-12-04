@@ -17,7 +17,7 @@ RUN apt-get update && apt-get upgrade -y --no-install-recommends \
 # Abhängigkeiten installieren
 COPY requirements.txt .
 # pip und setuptools aus dem Basis-Image sind veraltet (CVEs)
-RUN pip install --no-cache-dir --upgrade "pip>=26.1.2" "setuptools>=84.1.0" \
+RUN pip install --no-cache-dir --upgrade "pip>=26.2.0" "setuptools>=84.1.0" \
     && pip install --no-cache-dir -r requirements.txt
 
 # Anwendungscode kopieren
