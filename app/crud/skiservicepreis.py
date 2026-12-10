@@ -13,7 +13,8 @@ def create_ski_service_preis(db: Session, preis_data: SkiServicePreiseBase):
     new_preis = SkiServicePreise(
         Service=preis_data.service,
         Preis=str(preis_data.preis),
-        Bindung=preis_data.bindung
+        Bindung=preis_data.bindung,
+        Artikelnummer=preis_data.artikelnummer,
     )
     db.add(new_preis)
     db.commit()
@@ -47,7 +48,7 @@ def hole_ski_service_preis(db: Session, preis_id: int) -> SkiServicePreise | Non
 
 
 def aendere_ski_service_preis(db: Session, preis_id: int, daten: SkiServicePreisUpdate) -> SkiServicePreise | None:
-    """Ändert Name und/oder Preis. Bestehende Skis behalten ihre Kopie von Name und Preis."""
+    """Ändert Name, Preis und/oder Artikelnummer der Fremdkasse. Bestehende Skis behalten ihre Kopie von Name und Preis."""
     preis = hole_ski_service_preis(db, preis_id)
     if not preis:
         return None
@@ -56,6 +57,8 @@ def aendere_ski_service_preis(db: Session, preis_id: int, daten: SkiServicePreis
         preis.Service = werte["service"].strip()
     if werte.get("preis") is not None:
         preis.Preis = str(werte["preis"])
+    if "artikelnummer" in werte:
+        preis.Artikelnummer = werte["artikelnummer"]
     db.commit()
     db.refresh(preis)
     return preis

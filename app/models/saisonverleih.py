@@ -22,6 +22,8 @@ class SkiSaisonverleihPreise(Base):
     bisL: Mapped[int | None] = mapped_column(Integer)
     SkiArt_ID: Mapped[int | None] = mapped_column(Integer)
     inaktiv: Mapped[int] = mapped_column(Integer, default=0)
+    # Artikelnummer in der Fremdkasse (POS-Connector), leer = keine Zuordnung
+    Artikelnummer: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 class SaisonVerleihMaterial(Base):
     __tablename__ = "saisonverleihmaterial"

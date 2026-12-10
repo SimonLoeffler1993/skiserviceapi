@@ -6,7 +6,7 @@ from datetime import date
 
 from app.db.deps import get_db
 from app.crud import saisonverleih as crud_saisonverleih
-from app.schemas.saisonverleih import VerleihBelegung, SaisonVerleihPreisBase, SaisonVerleihPreisRead, SaisonVerleihPreiseListe, SaisonVerleihRead, SaisonVerleihMitMail, SaisonVerleihCreate, VerleihAnlegenErgebnis, SaisonVerleihUpdate, SaisonVerleihMaterialBase, SaisonVerleihMaterialUpdate, VerleihStatusAenderung, BindungGeprueftAnfrage, VerleihBenachrichtigtAenderung, VerleihBenachrichtigenAnfrage
+from app.schemas.saisonverleih import VerleihBelegung, SaisonVerleihPreisBase, SaisonVerleihPreisRead, SaisonVerleihPreisUpdate, SaisonVerleihPreiseListe, SaisonVerleihRead, SaisonVerleihMitMail, SaisonVerleihCreate, VerleihAnlegenErgebnis, SaisonVerleihUpdate, SaisonVerleihMaterialBase, SaisonVerleihMaterialUpdate, VerleihStatusAenderung, BindungGeprueftAnfrage, VerleihBenachrichtigtAenderung, VerleihBenachrichtigenAnfrage
 from app.utils import skipdf
 from app.utils.mail import sendeVerleihMail
 from app.services.bezahlstatus import verleih_bezahlt_setzen
@@ -37,6 +37,17 @@ async def erstelle_saisonverleihpreis(preis: SaisonVerleihPreisBase, db: Session
     """
     ergebnis = crud_saisonverleih.create_saisonverleihpreis(db, preis)
     return ergebnis
+
+@router.patch("/preise/{preis_id}", response_model=SaisonVerleihPreisRead, dependencies=[Depends(recht("preise.verwalten"))])
+async def aendere_saisonverleihpreis(preis_id: int, daten: SaisonVerleihPreisUpdate, db: Session = Depends(get_db)):
+    """
+    Ändert die Artikelnummer der Fremdkasse (POS-Connector). Bezeichnung und Preis bleiben,
+    weil bestehende Verleihe auf den Preis verweisen.
+    """
+    preis = crud_saisonverleih.aendere_saisonverleihpreis(db, preis_id, daten)
+    if preis is None:
+        raise HTTPException(status_code=404, detail="Preis nicht gefunden")
+    return preis
 
 @router.post("/neu", response_model=VerleihAnlegenErgebnis, dependencies=[Depends(recht("verleih.anlegen"))])
 async def erstelle_saisonverleih(saisonverleih: SaisonVerleihCreate, db: Session = Depends(get_db)):

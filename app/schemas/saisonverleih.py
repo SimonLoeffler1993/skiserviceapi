@@ -9,6 +9,7 @@ from app.schemas.materialski import EigenSkiRead
 from app.schemas.materialschuh import EigenSchuhRead
 from app.schemas.materialstock import SkiStockOut
 from app.schemas.bindungsdaten import BindungsdatenBase, BindungsdatenRead
+from app.schemas.posconnector import Artikelnummer as ArtikelnummerTyp
 
 
 
@@ -188,10 +189,16 @@ class SaisonVerleihPreisBase(BaseModel):
     bisL: int | None = None
     SkiArt_ID: int | None = None
     inaktiv: bool | None = None
+    # Artikelnummer in der Fremdkasse (POS-Connector)
+    Artikelnummer: ArtikelnummerTyp = None
 
     model_config = {
         "from_attributes": True
     }
+
+class SaisonVerleihPreisUpdate(BaseModel):
+    """Nachträglich änderbar ist nur die Artikelnummer der Fremdkasse, leer bzw. null entfernt sie."""
+    Artikelnummer: ArtikelnummerTyp = None
 
 class SaisonVerleihPreisRead(SaisonVerleihPreisBase):
     ID: int
