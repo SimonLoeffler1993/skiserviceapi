@@ -16,6 +16,7 @@ from app.api.v1 import einstellungen
 from app.api.v1 import bindungsdaten
 from app.api.v1 import handware
 from app.api.v1 import health
+from app.api.v1 import posconnector
 from app.api.v1 import checkin
 from app.api.v1 import mailvorlagen
 from app.api.v1 import mailprotokoll
@@ -120,7 +121,7 @@ app.include_router(kunden.router, prefix=appPrefix)
 app.include_router(orte.router, prefix=appPrefix)
 app.include_router(event.router, prefix=appPrefix)
 app.include_router(saisonverleih.router, prefix=appPrefix, dependencies=schreiben("verleih.bearbeiten", ausser=(
-    "/preise", "/neu", "/status", "/bindung-geprueft", "/benachrichtigen", "/benachrichtigt", "/zurueckgeben/{saisonverleih_id}")))
+    "/preise", "/preise/{preis_id}", "/neu", "/status", "/bindung-geprueft", "/benachrichtigen", "/benachrichtigt", "/zurueckgeben/{saisonverleih_id}")))
 app.include_router(ski.router, prefix=appPrefix, dependencies=schreiben("material.bearbeiten"))
 app.include_router(schuh.router, prefix=appPrefix, dependencies=schreiben("material.bearbeiten"))
 app.include_router(stock.router, prefix=appPrefix, dependencies=schreiben("material.bearbeiten"))
@@ -128,6 +129,7 @@ app.include_router(ettiket.router, prefix=appPrefix, dependencies=ANGEMELDET)
 app.include_router(saison.router, prefix=appPrefix)
 app.include_router(quittungen.router, prefix=appPrefix, dependencies=[Depends(angemeldet_ausser(("/pdf",)))])
 app.include_router(skiscanner.router, prefix=appPrefix)
+app.include_router(posconnector.router, prefix=appPrefix)
 app.include_router(skiservice.router, prefix=appPrefix, dependencies=schreiben("skiservice.bearbeiten", ausser=(
     "/preise", "/preise/{preis_id}", "/bindungsservice", "/neu", "/skifertig", "/bindungfertig", "/abgeholt", "/benachrichtigen")))
 app.include_router(kasse.router, prefix=appPrefix, dependencies=ganz("kasse.kassieren"))

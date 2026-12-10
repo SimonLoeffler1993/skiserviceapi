@@ -4,7 +4,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
 GeraetArt = Literal["center", "kasse"]
-SchluesselBereich = Literal["scanner", "terminal"]
+SchluesselBereich = Literal["scanner", "terminal", "posconnector"]
 
 BENUTZERNAME_MUSTER = r"^[A-Za-z0-9._@-]{2,50}$"
 

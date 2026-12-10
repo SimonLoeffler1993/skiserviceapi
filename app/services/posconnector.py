@@ -1,0 +1,188 @@
+"""
+POS-Connector für Fremdkassen (Firmware im Repo pos-conector).
+
+Der „Leser“ schickt jeden gescannten Code an aufloesen(). Ein Skiservice- oder Verleih-Etikett wird zu den
+Positionen des ganzen Auftrags bzw. Verleihs mit den Artikelnummern der Fremdkasse, die der „Tipper“ dort
+wie ein Handscanner eingibt. Nach dem Eingeben meldet der Leser uebergeben(), was je nach seiner Einstellung
+nur im Verlauf vermerkt oder den Vorgang auch abgeholt bzw. bezahlt setzt.
+
+Zuordnung:
+- Skiservice: Ski.service ist nur eine Kopie des Namens aus der Preisliste (keine FK), gesucht wird daher
+  per Name. Ein beauftragter Bindungscheck nimmt die Artikelnummer der Bindungs-Leistung (Bindung=True).
+- Verleih: über SaisonVerleihMaterial.Preis_ID zum Saisonverleihpreis.
+Ohne Zuordnung gilt POSCONNECTOR_ARTIKEL_UNBEKANNT, ist das leer, wird der Vorgang nicht eingegeben.
+"""
+import logging
+from datetime import date
+
+from sqlalchemy.orm import Session
+
+from app.crud import saisonverleih as crud_saisonverleih
+from app.crud import skiservice as crud_skiservice
+from app.crud.saisonverleih import status_anwenden
+from app.crud.skiservice import auftrag_abgeholt_anwenden
+from app.models.saisonverleih import SaisonVerleih, SkiSaisonverleihPreise
+from app.models.skiservice import Auftrag
+from app.models.skiservicepreise import SkiServicePreise
+from app.schemas.posconnector import PosAufloesung, PosPosition, PosUebergabe
+from app.services import einstellungen, ereignisse
+from app.services.bezahlstatus import auftrag_bezahlt_anwenden, verleih_bezahlt_anwenden
+from app.services.quittung import material_bezeichnung
+from app.services.scanner import etikett_lesen
+
+logger = logging.getLogger(__name__)
+
+
+class VorgangNichtGefunden(Exception):
+    pass
+
+
+def _sperre() -> int:
+    return max(0, int(einstellungen.hole("POSCONNECTOR_SPERRE_SEKUNDEN") or 0))
+
+
+def _ersatz() -> str | None:
+    return (einstellungen.hole("POSCONNECTOR_ARTIKEL_UNBEKANNT") or "").strip() or None
+
+
+def _kundenname(kunde) -> str | None:
+    if kunde is None:
+        return None
+    return ", ".join(teil for teil in (kunde.Nachname, kunde.Vorname) if teil) or None
+
+
+def _name_schluessel(name: str | None) -> str:
+    return (name or "").strip().casefold()
+
+
+class _Sammler:
+    """Zählt gleiche Artikelnummern zusammen und merkt sich Positionen ohne Zuordnung."""
+
+    def __init__(self):
+        self.ersatz = _ersatz()
+        self.positionen: dict[str, PosPosition] = {}
+        self.fehlend: list[str] = []
+
+    def hinzu(self, artikelnummer: str | None, bezeichnung: str, preis: float | None):
+        nummer = artikelnummer or self.ersatz
+        if nummer is None:
+            if bezeichnung not in self.fehlend:
+                self.fehlend.append(bezeichnung)
+            return
+        bisher = self.positionen.get(nummer)
+        if bisher is None:
+            self.positionen[nummer] = PosPosition(artikelnummer=nummer, bezeichnung=bezeichnung, menge=1, preis=preis)
+        else:
+            bisher.menge += 1
+            if bisher.preis is not None and preis is not None:
+                bisher.preis += preis
+
+    def ergebnis(self, **werte) -> PosAufloesung:
+        return PosAufloesung(positionen=list(self.positionen.values()), fehlend=self.fehlend,
+                             sperre_sekunden=_sperre(), **werte)
+
+
+def _zahl(wert) -> float | None:
+    try:
+        return float(wert) if wert is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _service(db: Session, auftrag: Auftrag) -> PosAufloesung:
+    leistungen = db.query(SkiServicePreise).all()
+    nach_name = {_name_schluessel(l.Service): l.Artikelnummer for l in leistungen}
+    bindung = next((l for l in leistungen if l.Bindung), None)
+    sammler = _Sammler()
+    for ski in auftrag.skis:
+        if ski.service:
+            sammler.hinzu(nach_name.get(_name_schluessel(ski.service)), ski.service, _zahl(ski.preis))
+        if ski.bindung_check:
+            sammler.hinzu(bindung.Artikelnummer if bindung else None,
+                          bindung.Service if bindung else "Bindungscheck", _zahl(ski.bindung_preis))
+    return sammler.ergebnis(
+        art="service", vorgang_id=auftrag.id, name=auftrag.name, kunde=_kundenname(auftrag.kunde),
+        bezahlt=auftrag.bezahlt == "ja" or auftrag.quittung_id is not None,
+    )
+
+
+def _verleih(db: Session, verleih: SaisonVerleih) -> PosAufloesung:
+    preis_ids = {m.Preis_ID for m in verleih.Material if m.Preis_ID is not None}
+    nummern = {
+        p.ID: p.Artikelnummer
+        for p in db.query(SkiSaisonverleihPreise).filter(SkiSaisonverleihPreise.ID.in_(preis_ids))
+    } if preis_ids else {}
+    sammler = _Sammler()
+    for material in verleih.Material:
+        sammler.hinzu(nummern.get(material.Preis_ID), material_bezeichnung(material), _zahl(material.Preis))
+    return sammler.ergebnis(
+        art="verleih", vorgang_id=verleih.ID, name=verleih.Name, kunde=_kundenname(verleih.Kunde),
+        bezahlt=bool(verleih.Bezahlt) or verleih.QuittungID is not None,
+    )
+
+
+def aufloesen(db: Session, code: str) -> PosAufloesung:
+    """Positionen zu einem gescannten Code. Schreibt nichts."""
+    etikett = etikett_lesen(code)
+    if etikett is None:
+        return PosAufloesung(art="fremd", sperre_sekunden=_sperre())
+    if etikett.art == "service":
+        auftrag = crud_skiservice.getSkiserviceAuftrag(db, etikett.id)
+        if auftrag is None:
+            return PosAufloesung(art="service", vorgang_id=etikett.id, fehler=f"Auftrag {etikett.id} nicht gefunden")
+        ergebnis = _service(db, auftrag)
+    else:
+        verleih = crud_saisonverleih.get_saisonverleih(db, etikett.id)
+        if verleih is None:
+            return PosAufloesung(art="verleih", vorgang_id=etikett.id, fehler=f"Verleih {etikett.id} nicht gefunden")
+        ergebnis = _verleih(db, verleih)
+    if not ergebnis.positionen and not ergebnis.fehlend:
+        ergebnis.fehler = "Keine Positionen"
+    logger.info("POS-Connector: %s %s aufgelöst, %d Positionen, %d ohne Artikelnummer%s",
+                ergebnis.art, ergebnis.vorgang_id, len(ergebnis.positionen), len(ergebnis.fehlend),
+                ", schon bezahlt" if ergebnis.bezahlt else "")
+    return ergebnis
+
+
+def uebergeben(db: Session, daten: PosUebergabe) -> str:
+    """
+    Vermerkt die Eingabe in der Fremdkasse und setzt je nach Rückmeldung abgeholt bzw. bezahlt,
+    alles in einer Transaktion. Gibt den Text für die Antwort zurück.
+    """
+    heute = date.today()
+    abholen = daten.rueckmeldung in ("abgeholt", "bezahlt_abgeholt")
+    bezahlen = daten.rueckmeldung == "bezahlt_abgeholt"
+    schritte: list[str] = []
+
+    if daten.art == "service":
+        auftrag = crud_skiservice.getSkiserviceAuftrag(db, daten.vorgang_id)
+        if auftrag is None:
+            raise VorgangNichtGefunden(f"Auftrag {daten.vorgang_id} nicht gefunden")
+        bezug = {"auftrag_id": auftrag.id, "kunde_id": auftrag.kunden_id}
+        if bezahlen and auftrag_bezahlt_anwenden(auftrag, True, heute):
+            ereignisse.erfasse(db, "bezahlt", text="Fremdkasse", **bezug)
+            schritte.append("bezahlt")
+        if abholen and auftrag.wie != "2":
+            auftrag_abgeholt_anwenden(auftrag, True)
+            ereignisse.erfasse(db, "auftrag_abgeholt", text="Fremdkasse", **bezug)
+            schritte.append("abgeholt")
+    else:
+        verleih = crud_saisonverleih.get_saisonverleih(db, daten.vorgang_id)
+        if verleih is None:
+            raise VorgangNichtGefunden(f"Verleih {daten.vorgang_id} nicht gefunden")
+        bezug = {"verleih_id": verleih.ID, "kunde_id": verleih.Kunde_ID}
+        if bezahlen and verleih_bezahlt_anwenden(verleih, True, heute):
+            ereignisse.erfasse(db, "bezahlt", text="Fremdkasse", **bezug)
+            schritte.append("bezahlt")
+        # Wie an der Kasse: schon abgeholte oder zurückgegebene Verleihe behalten ihren Status
+        if abholen and verleih.Status in ("vorbereitung", "vorbereitet"):
+            status_anwenden(verleih, "unterwegs")
+            ereignisse.erfasse(db, "verleih_status", text="unterwegs (Fremdkasse)", **bezug)
+            schritte.append("abgeholt")
+
+    if daten.rueckmeldung != "keine":
+        ereignisse.erfasse(db, "fremdkasse_uebergeben", text=", ".join(schritte), **bezug)
+    db.commit()
+    text = f"An die Fremdkasse übergeben{': ' + ', '.join(schritte) if schritte else ''}"
+    logger.info("POS-Connector: %s %s %s", daten.art, daten.vorgang_id, text)
+    return text

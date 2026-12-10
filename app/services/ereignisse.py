@@ -38,6 +38,7 @@ ARTEN = {
     "unbezahlt": "Als unbezahlt markiert",
     "quittung_storniert": "Quittung storniert",
     "aus_quittung_entfernt": "Aus Quittung entfernt",
+    "fremdkasse_uebergeben": "An Fremdkasse übergeben",
     "einstellung_geaendert": "Einstellung geändert",
     "vorlage_geaendert": "Mail-Vorlage geändert",
     "benutzer_angelegt": "Benutzer angelegt",

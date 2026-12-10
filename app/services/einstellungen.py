@@ -50,6 +50,7 @@ GRUPPEN = {
     "lexware": "Lexware Office",
     "verleih": "Verleih",
     "scanner": "Hardware-Scanner",
+    "posconnector": "Fremdkasse (POS-Connector)",
     "anwendung": "Anwendung",
     "anmeldung": "Benutzer & Anmeldung",
     "oidc": "Anmeldung mit OIDC",
@@ -144,6 +145,15 @@ DEFINITIONEN: list[EinstellungDefinition] = [
     EinstellungDefinition("SCANNER_COUNTDOWN_BINDUNG", "scanner", "Countdown Bindung geprüft in Sekunden", typ="zahl", standard=10,
                           beschreibung="Zeit zum Abbrechen, bevor eine gescannte Bindung (Skiservice und Verleih) als geprüft gespeichert wird. "
                                        "0 = sofort ohne Countdown, höchstens 60."),
+
+    # POS-Connector: Skiservice- und Verleih-Etiketten an eine Fremdkasse übergeben
+    EinstellungDefinition("POSCONNECTOR_ARTIKEL_UNBEKANNT", "posconnector", "Ersatz-Artikelnummer", max_laenge=64,
+                          beschreibung="Wird für Leistungen und Verleihpreise ohne eigene Artikelnummer eingegeben. "
+                                       "Leer = ein Vorgang mit nicht zugeordneten Positionen wird gar nicht übergeben."),
+    EinstellungDefinition("POSCONNECTOR_SPERRE_SEKUNDEN", "posconnector", "Sperre bei erneutem Scan in Sekunden", typ="zahl",
+                          standard=30,
+                          beschreibung="Wird derselbe Auftrag bzw. Verleih in dieser Zeit noch einmal gescannt, "
+                                       "gibt der POS-Connector ihn nicht noch einmal ein. 0 = keine Sperre."),
 
     # Anwendung
     EinstellungDefinition("HOST", "anwendung", "Öffentliche Adresse", standard="https://ms-skiservice.de",
