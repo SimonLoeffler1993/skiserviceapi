@@ -6,7 +6,7 @@ der „Tipper“ gibt sie dort wie ein Handscanner ein.
 from datetime import datetime
 from typing import Annotated, Literal, Optional
 
-from pydantic import BaseModel, BeforeValidator, Field
+from pydantic import BaseModel, BeforeValidator, Field, StringConstraints
 
 
 def _artikelnummer(wert):
@@ -45,7 +45,7 @@ class PosAufloesung(BaseModel):
     name: Optional[str] = None
     kunde: Optional[str] = None
     positionen: list[PosPosition] = []
-    # Positionen ohne Artikelnummer (und ohne Ersatz-Artikelnummer): dann wird nichts eingegeben
+    # Positionen ohne Artikelnummer (und ohne Ersatz-Artikelnummer): der Leser überspringt sie
     fehlend: list[str] = []
     # Schon bezahlt oder auf einer Quittung: wird nicht noch einmal eingegeben
     bezahlt: bool = False
@@ -59,6 +59,8 @@ class PosUebergabe(BaseModel):
     art: Literal["service", "verleih"]
     vorgang_id: int
     rueckmeldung: Rueckmeldung = "verlauf"
+    # Positionen ohne Artikelnummer, die der Leser übersprungen hat (für den Verlaufstext)
+    uebersprungen: list[Annotated[str, StringConstraints(max_length=200)]] = Field(default_factory=list, max_length=50)
 
 
 class PosConnectorMeldung(BaseModel):

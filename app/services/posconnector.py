@@ -11,7 +11,8 @@ Zuordnung:
   Bindungscheck über Ski.bindung_dienstleistung_id (die beim Beauftragen gültige Bindungs-Leistung).
   Kein Abgleich über den Namen.
 - Verleih: über SaisonVerleihMaterial.Preis_ID zum Saisonverleihpreis.
-Ohne Zuordnung gilt POSCONNECTOR_ARTIKEL_UNBEKANNT, ist das leer, wird der Vorgang nicht eingegeben.
+Ohne Zuordnung gilt POSCONNECTOR_ARTIKEL_UNBEKANNT, ist das leer, landet die Position in „fehlend“: der Leser
+überspringt sie und gibt den Rest ein, ein Vorgang ganz ohne Artikelnummer wird nicht eingegeben.
 """
 import logging
 from datetime import date
@@ -178,9 +179,12 @@ def uebergeben(db: Session, daten: PosUebergabe) -> str:
             ereignisse.erfasse(db, "verleih_status", text="unterwegs (Fremdkasse)", **bezug)
             schritte.append("abgeholt")
 
+    hinweise = list(schritte)
+    if daten.uebersprungen:
+        hinweise.append("übersprungen ohne Artikelnummer: " + ", ".join(daten.uebersprungen))
     if daten.rueckmeldung != "keine":
-        ereignisse.erfasse(db, "fremdkasse_uebergeben", text=", ".join(schritte), **bezug)
+        ereignisse.erfasse(db, "fremdkasse_uebergeben", text="; ".join(hinweise), **bezug)
     db.commit()
-    text = f"An die Fremdkasse übergeben{': ' + ', '.join(schritte) if schritte else ''}"
+    text = f"An die Fremdkasse übergeben{': ' + '; '.join(hinweise) if hinweise else ''}"
     logger.info("POS-Connector: %s %s %s", daten.art, daten.vorgang_id, text)
     return text
