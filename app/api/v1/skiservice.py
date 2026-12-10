@@ -189,7 +189,10 @@ async def erstelle_auftrag(auftrag: AuftragCreateSchema, hintergrundProzess: Bac
     """
     Erstellt einen neuen Skiservice-Auftrag.
     """
-    new_auftrag = crud_skiservice.createSkiserviceAuftrag(db, auftrag)
+    try:
+        new_auftrag = crud_skiservice.createSkiserviceAuftrag(db, auftrag)
+    except crud_skiservice.LeistungUngueltig as e:
+        raise HTTPException(status_code=422, detail=str(e))
     if not new_auftrag:
         raise HTTPException(status_code=400, detail="Auftrag konnte nicht angelegt werden.")
 
@@ -282,6 +285,8 @@ def fuege_ski_hinzu(skiservice_auftrag_id: int, ski: SkiCreateSchema, db: Sessio
         return _auftrag_oder_404(crud_skiservice.fuegeSkiHinzu(db, skiservice_auftrag_id, ski))
     except crud_skiservice.AuftragGesperrt as e:
         raise HTTPException(status_code=409, detail=str(e))
+    except crud_skiservice.LeistungUngueltig as e:
+        raise HTTPException(status_code=422, detail=str(e))
 
 
 @router.patch("/auftrag/{skiservice_auftrag_id}/ski/{ski_id}", response_model=AuftragSchema)
@@ -294,6 +299,8 @@ def aendere_ski(skiservice_auftrag_id: int, ski_id: int, daten: SkiUpdateSchema,
         return _auftrag_oder_404(crud_skiservice.aendereSki(db, skiservice_auftrag_id, ski_id, daten))
     except crud_skiservice.AuftragGesperrt as e:
         raise HTTPException(status_code=409, detail=str(e))
+    except crud_skiservice.LeistungUngueltig as e:
+        raise HTTPException(status_code=422, detail=str(e))
 
 
 @router.delete("/auftrag/{skiservice_auftrag_id}/ski/{ski_id}", response_model=AuftragSchema)

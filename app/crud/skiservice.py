@@ -6,6 +6,7 @@ from sqlalchemy import update, desc, func, or_
 from sqlalchemy.engine import CursorResult
 
 from app.models.skiservice import Auftrag, Ski, AuftragNummer
+from app.models.skiservicepreise import SkiServicePreise
 from app.crud import saison as crud_saison
 from app.crud.kunde import kunde_name_bedingungen
 from app.schemas.skiservice import AuftragCreateSchema, AuftragUpdateSchema, SkiCreateSchema, SkiUpdateSchema
@@ -93,6 +94,8 @@ def createSkiserviceAuftrag(db: Session, auftrag_data: AuftragCreateSchema):
         ) for i, ski in enumerate(auftrag_data.skis)]
     )
     for ski, ski_daten in zip(new_auftrag.skis, auftrag_data.skis):
+        _leistung_anwenden(db, ski, ski_daten.dienstleistung_id)
+        _bindung_leistung_anwenden(db, ski)
         setze_bindungsdaten(db, ski, auftrag_data.kunden_id, ski_daten.bindungsdaten, ski_daten.vorlage_id)
     db.add(new_auftrag)
     db.flush()
@@ -201,6 +204,33 @@ class AuftragGesperrt(Exception):
     """Bezahlte Aufträge dürfen nicht mehr geändert oder gelöscht werden."""
 
 
+class LeistungUngueltig(Exception):
+    """Die gewählte Leistung gibt es nicht oder sie ist die Bindungs-Leistung."""
+
+
+def _leistung_anwenden(db: Session, ski: Ski, dienstleistung_id: int | None) -> None:
+    """Verknüpft den Ski mit der gewählten Leistung. None lässt die bisherige Zuordnung stehen."""
+    if dienstleistung_id is None:
+        return
+    leistung = db.get(SkiServicePreise, dienstleistung_id)
+    if leistung is None:
+        raise LeistungUngueltig(f"Leistung {dienstleistung_id} nicht gefunden.")
+    if leistung.Bindung:
+        raise LeistungUngueltig("Die Bindungs-Leistung kann nicht als Service gewählt werden.")
+    ski.dienstleistung_id = leistung.id
+    if not ski.service:
+        ski.service = leistung.Service
+
+
+def _bindung_leistung_anwenden(db: Session, ski: Ski) -> None:
+    """Bindungscheck: hält die beim Beauftragen gültige Bindungs-Leistung fest, ohne Bindungscheck keine."""
+    if not ski.bindung_check:
+        ski.bindung_dienstleistung_id = None
+    elif ski.bindung_dienstleistung_id is None:
+        bindung = db.query(SkiServicePreise).filter(SkiServicePreise.Bindung == True).first()  # noqa: E712
+        ski.bindung_dienstleistung_id = bindung.id if bindung else None
+
+
 def _ist_bezahlt(auftrag: Auftrag) -> bool:
     return auftrag.bezahlt == "ja" or auftrag.quittung_id is not None
 
@@ -307,6 +337,8 @@ def fuegeSkiHinzu(db: Session, auftrag_id: int, ski_daten: SkiCreateSchema):
         bindung_preis=ski_daten.bindung_preis,
         bindung_check=ski_daten.bindung_check,
     )
+    _leistung_anwenden(db, neuer_ski, ski_daten.dienstleistung_id)
+    _bindung_leistung_anwenden(db, neuer_ski)
     auftrag.skis.append(neuer_ski)
     setze_bindungsdaten(db, neuer_ski, auftrag.kunden_id, ski_daten.bindungsdaten, ski_daten.vorlage_id)
     _fertig_status_aktualisieren(auftrag)
@@ -328,15 +360,22 @@ def aendereSki(db: Session, auftrag_id: int, ski_id: int, daten: SkiUpdateSchema
     bindung_geaendert = "bindungsdaten" in aenderungen or aenderungen.get("bindung_check") is False
     aenderungen.pop("bindungsdaten", None)
     aenderungen.pop("vorlage_id", None)
-    preisrelevant = {"service", "preis", "bindung_check", "bindung_preis"} & aenderungen.keys()
+    preisrelevant = {"service", "dienstleistung_id", "preis", "bindung_check", "bindung_preis"} & aenderungen.keys()
     if preisrelevant and _ist_bezahlt(auftrag):
         raise AuftragGesperrt("Der Auftrag ist bezahlt, Service und Preise können nicht mehr geändert werden.")
 
     status_vorher = ski.status
+    neue_leistung = aenderungen.pop("dienstleistung_id", None)
+    # Anderer Service-Text ohne Leistung (älterer Client): die alte Zuordnung passt nicht mehr
+    if neue_leistung is None and aenderungen.get("service") not in (None, ski.service):
+        ski.dienstleistung_id = None
+    _leistung_anwenden(db, ski, neue_leistung)
     for feld, wert in aenderungen.items():
         if wert is None and feld not in ("komentar",):
             continue
         setattr(ski, feld, wert)
+    if "bindung_check" in aenderungen:
+        _bindung_leistung_anwenden(db, ski)
     if "status" in aenderungen and (status_vorher == 1) != (ski.status == 1):
         ereignisse.erfasse(db, "ski_fertig" if ski.status == 1 else "ski_fertig_zurueck",
                            auftrag_id=auftrag.id, kunde_id=auftrag.kunden_id, text=ski.name or "")

@@ -7,8 +7,9 @@ wie ein Handscanner eingibt. Nach dem Eingeben meldet der Leser uebergeben(), wa
 nur im Verlauf vermerkt oder den Vorgang auch abgeholt bzw. bezahlt setzt.
 
 Zuordnung:
-- Skiservice: Ski.service ist nur eine Kopie des Namens aus der Preisliste (keine FK), gesucht wird daher
-  per Name. Ein beauftragter Bindungscheck nimmt die Artikelnummer der Bindungs-Leistung (Bindung=True).
+- Skiservice: über die feste Verknüpfung Ski.dienstleistung_id (1 Leistung : n Ski), ein beauftragter
+  Bindungscheck über Ski.bindung_dienstleistung_id (die beim Beauftragen gültige Bindungs-Leistung).
+  Kein Abgleich über den Namen.
 - Verleih: über SaisonVerleihMaterial.Preis_ID zum Saisonverleihpreis.
 Ohne Zuordnung gilt POSCONNECTOR_ARTIKEL_UNBEKANNT, ist das leer, wird der Vorgang nicht eingegeben.
 """
@@ -23,7 +24,6 @@ from app.crud.saisonverleih import status_anwenden
 from app.crud.skiservice import auftrag_abgeholt_anwenden
 from app.models.saisonverleih import SaisonVerleih, SkiSaisonverleihPreise
 from app.models.skiservice import Auftrag
-from app.models.skiservicepreise import SkiServicePreise
 from app.schemas.posconnector import PosAufloesung, PosPosition, PosUebergabe
 from app.services import einstellungen, ereignisse
 from app.services.bezahlstatus import auftrag_bezahlt_anwenden, verleih_bezahlt_anwenden
@@ -49,10 +49,6 @@ def _kundenname(kunde) -> str | None:
     if kunde is None:
         return None
     return ", ".join(teil for teil in (kunde.Nachname, kunde.Vorname) if teil) or None
-
-
-def _name_schluessel(name: str | None) -> str:
-    return (name or "").strip().casefold()
 
 
 class _Sammler:
@@ -89,17 +85,19 @@ def _zahl(wert) -> float | None:
         return None
 
 
-def _service(db: Session, auftrag: Auftrag) -> PosAufloesung:
-    leistungen = db.query(SkiServicePreise).all()
-    nach_name = {_name_schluessel(l.Service): l.Artikelnummer for l in leistungen}
-    bindung = next((l for l in leistungen if l.Bindung), None)
+def _service(auftrag: Auftrag) -> PosAufloesung:
     sammler = _Sammler()
     for ski in auftrag.skis:
-        if ski.service:
-            sammler.hinzu(nach_name.get(_name_schluessel(ski.service)), ski.service, _zahl(ski.preis))
+        leistung = ski.dienstleistung
+        if leistung is not None:
+            sammler.hinzu(leistung.Artikelnummer, leistung.Service, _zahl(ski.preis))
+        else:
+            sammler.hinzu(None, f"{ski.service or 'Ski ' + str(ski.id)} (keine Leistung zugeordnet)", _zahl(ski.preis))
         if ski.bindung_check:
+            bindung = ski.bindung_dienstleistung
             sammler.hinzu(bindung.Artikelnummer if bindung else None,
-                          bindung.Service if bindung else "Bindungscheck", _zahl(ski.bindung_preis))
+                          bindung.Service if bindung else "Bindungscheck (keine Leistung zugeordnet)",
+                          _zahl(ski.bindung_preis))
     return sammler.ergebnis(
         art="service", vorgang_id=auftrag.id, name=auftrag.name, kunde=_kundenname(auftrag.kunde),
         bezahlt=auftrag.bezahlt == "ja" or auftrag.quittung_id is not None,
@@ -130,7 +128,7 @@ def aufloesen(db: Session, code: str) -> PosAufloesung:
         auftrag = crud_skiservice.getSkiserviceAuftrag(db, etikett.id)
         if auftrag is None:
             return PosAufloesung(art="service", vorgang_id=etikett.id, fehler=f"Auftrag {etikett.id} nicht gefunden")
-        ergebnis = _service(db, auftrag)
+        ergebnis = _service(auftrag)
     else:
         verleih = crud_saisonverleih.get_saisonverleih(db, etikett.id)
         if verleih is None:
