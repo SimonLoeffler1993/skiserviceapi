@@ -65,14 +65,54 @@ class PosUebergabe(BaseModel):
 
 class PosConnectorMeldung(BaseModel):
     name: str = Field(min_length=1, max_length=50)
+    # MAC des Lesers, daran wird er bei der Registrierung erkannt (ältere Firmware schickt sie nicht)
+    chip_id: Annotated[
+        Optional[Annotated[str, Field(max_length=32, pattern=r"^[0-9A-F:]{12,32}$")]],
+        BeforeValidator(lambda w: w.strip().upper() if isinstance(w, str) else w),
+    ] = None
     firmware: Optional[str] = Field(default=None, max_length=50)
     ip: Optional[str] = Field(default=None, max_length=50)
     usb_scanner: Optional[bool] = None
     # Tipper antwortet und ist von der Fremdkasse als Tastatur angenommen
     tipper: Optional[bool] = None
+    tipper_firmware: Optional[str] = Field(default=None, max_length=50)
+    # Selbst-Update von GitHub Pages (Leser und Tipper), wie beim Skiscanner
+    update_faehig: bool = False
+    update_status: Optional[str] = Field(default=None, max_length=20)
+    update_fehler: Optional[str] = Field(default=None, max_length=200)
+
+
+# ja = registriert und vom Leser bestätigt, uebertragung = registriert, Token noch nicht beim Leser
+# angekommen bzw. bestätigt, abgelaufen = Token nicht übergeben (API neu gestartet oder 10 min vorbei),
+# gesperrt = im Center gesperrt, nein = nicht registriert
+RegistrierungStatus = Literal["ja", "uebertragung", "abgelaufen", "gesperrt", "nein"]
 
 
 class PosConnectorGeraet(PosConnectorMeldung):
-    zuletzt: datetime
+    # Eindeutig je Gerät: chip_id, bei alter Firmware "name:<Name>". Pfad für Update und Registrieren
+    kennung: str
+    # None = nur aus der Registrierung bekannt, hat sich in den letzten 24 h nicht gemeldet
+    zuletzt: Optional[datetime] = None
     verbunden: bool
     schluessel: Optional[str] = None
+    update_angefordert: Optional[datetime] = None
+    registriert: RegistrierungStatus = "nein"
+    registrierung_id: Optional[int] = None
+    registriert_am: Optional[datetime] = None
+    registriert_von: Optional[str] = None
+
+
+class PosMeldenAntwort(BaseModel):
+    """Antwort an den Leser auf /melden."""
+    status: Literal["ok", "fehler"]
+    datenbank: bool
+    # Nur bei "true": im Center wurde ein Firmware-Update angestoßen
+    update: Optional[bool] = None
+    # ja | gesperrt | nein. Bei "nein" verwirft der Leser ein gespeichertes Token
+    registriert: Literal["ja", "gesperrt", "nein"] = "nein"
+    # Einmalig nach der Registrierung im Center: das Token, das der Leser ab jetzt mitschickt
+    registrierung: Optional[str] = None
+
+
+class PosRegistrierungAendern(BaseModel):
+    aktiv: bool

@@ -1,31 +1,39 @@
 """
 POS-Connector für Fremdkassen, siehe app/services/posconnector.py.
-Zugriff mit einem Geräteschlüssel des Bereichs "posconnector" (oder als angemeldeter Benutzer).
-Ein Scanner-Schlüssel reicht bewusst nicht: /uebergeben kann Vorgänge bezahlt setzen.
+
+/aufloesen und /uebergeben nur für im Center registrierte Connectoren (X-Posconnector-Token, siehe
+app/services/posconnectorregistrierung.py), immer und ohne Benutzer-Weg: /uebergeben kann Vorgänge
+bezahlt setzen. Ein Geräteschlüssel muss zum Bereich "posconnector" gehören (ein Scanner-Schlüssel reicht nicht).
+/melden geht auch ohne Registrierung, damit der Connector im Center zum Registrieren auftaucht.
 """
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app.api.v1.health import health_antwort
-from app.core.zugriff import Zugriff, angemeldet, geraet_oder_angemeldet, pruefe_recht
+from app.core.zugriff import Zugriff, angemeldet, geraet_oder_angemeldet, recht
 from app.db.deps import get_db
-from app.schemas.antwort import Meldung
+from app.schemas.antwort import Erfolg, Meldung
 from app.schemas.health import HealthAntwort
 from app.schemas.posconnector import (
-    PosAufloesenAnfrage, PosAufloesung, PosConnectorGeraet, PosConnectorMeldung, PosUebergabe,
+    PosAufloesenAnfrage, PosAufloesung, PosConnectorGeraet, PosConnectorMeldung, PosMeldenAntwort,
+    PosRegistrierungAendern, PosUebergabe,
 )
 from app.services import posconnector
-from app.utils.posconnectorregister import posconnector_register
+from app.services import posconnectorregistrierung as registrierung
+from app.services.posconnectorregistrierung import PosConnectorInfo, registrierter_posconnector
+from app.utils.posconnectorregister import PosConnectorUnbekannt, UpdateNichtMoeglich, posconnector_register
 
 router = APIRouter(
     prefix="/posconnector",
     tags=["posconnector"],
 )
 
+VERWALTEN = [Depends(recht("geraete.verwalten"))]
+
 
 @router.post("/aufloesen", response_model=PosAufloesung, response_model_exclude_none=True)
 def aufloesen(anfrage: PosAufloesenAnfrage, db: Session = Depends(get_db),
-              _: Zugriff = Depends(geraet_oder_angemeldet("posconnector"))):
+              _: PosConnectorInfo = Depends(registrierter_posconnector)):
     """
     Positionen mit Artikelnummern der Fremdkasse zu einem gescannten Code: ganzer Auftrag bzw. Verleih.
     art = "fremd" bei Codes, die kein Etikett der Skiservice-App sind. Schreibt nichts.
@@ -35,31 +43,89 @@ def aufloesen(anfrage: PosAufloesenAnfrage, db: Session = Depends(get_db),
 
 @router.post("/uebergeben", response_model=Meldung)
 def uebergeben(daten: PosUebergabe, db: Session = Depends(get_db),
-               zugriff: Zugriff = Depends(geraet_oder_angemeldet("posconnector"))):
+               connector: PosConnectorInfo = Depends(registrierter_posconnector)):
     """
     Nach dem Eingeben in der Fremdkasse: vermerkt es im Verlauf und setzt je nach rueckmeldung
     (keine, verlauf, abgeholt, bezahlt_abgeholt) den Vorgang abgeholt bzw. bezahlt (ohne Quittung).
     """
-    # Ein Gerät mit POS-Connector-Schlüssel darf das, Benutzer brauchen die passenden Rechte
-    if zugriff.schluessel is None and daten.rueckmeldung != "keine":
-        pruefe_recht("skiservice.status" if daten.art == "service" else "verleih.status", zugriff)
-        if daten.rueckmeldung == "bezahlt_abgeholt":
-            pruefe_recht("quittungen.verwalten", zugriff)
     try:
-        return Meldung(success=True, message=posconnector.uebergeben(db, daten))
+        return Meldung(success=True, message=posconnector.uebergeben(db, daten, connector.name))
     except posconnector.VorgangNichtGefunden as fehler:
         raise HTTPException(status_code=404, detail=str(fehler))
 
 
-@router.post("/melden", response_model=HealthAntwort, responses={503: {"model": HealthAntwort}})
-def melden(meldung: PosConnectorMeldung, db: Session = Depends(get_db),
+@router.post("/melden", response_model=PosMeldenAntwort, response_model_exclude_none=True,
+             responses={503: {"model": HealthAntwort}})
+def melden(meldung: PosConnectorMeldung, request: Request, db: Session = Depends(get_db),
            zugriff: Zugriff = Depends(geraet_oder_angemeldet("posconnector"))):
-    """Health-Check des Lesers (alle 30 s): trägt ihn als verbunden ein und prüft die Datenbank, sonst 503."""
-    posconnector_register.melden(meldung, schluessel=zugriff.schluessel.name if zugriff.schluessel else None)
-    return health_antwort(db)
+    """
+    Health-Check des Lesers (alle 30 s): trägt ihn als verbunden ein und prüft die Datenbank, sonst 503.
+    Wurde im Center ein Firmware-Update angestoßen, steht einmalig "update": true in der Antwort.
+    registriert = Stand der Registrierung, registrierung = einmalig das Token nach dem Registrieren im Center.
+    """
+    antwort = health_antwort(db)
+    # Bei einem Datenbankfehler (503) bleibt die Update-Anforderung für die nächste Meldung stehen
+    datenbank_ok = isinstance(antwort, HealthAntwort)
+    quelle = request.client.host if request.client else None
+    update = posconnector_register.melden(
+        meldung, health_check=datenbank_ok, schluessel=zugriff.schluessel.name if zugriff.schluessel else None,
+        quelle=quelle,
+    )
+    if not datenbank_ok:
+        return antwort
+    stand, token = registrierung.bei_meldung(db, meldung, request.headers.get(registrierung.TOKEN_KOPF), quelle)
+    return PosMeldenAntwort(status="ok", datenbank=True, update=True if update else None,
+                            registriert=stand, registrierung=token)
 
 
 @router.get("/geraete", response_model=list[PosConnectorGeraet], dependencies=[Depends(angemeldet)])
-def geraete():
-    """Alle POS-Connectoren der letzten 24 h, verbunden = Meldung in den letzten 75 s."""
-    return posconnector_register.liste()
+def geraete(db: Session = Depends(get_db)):
+    """
+    Alle POS-Connectoren der letzten 24 h und alle registrierten, verbunden = Meldung in den letzten 75 s.
+    """
+    return registrierung.liste(db)
+
+
+@router.post("/geraete/{kennung}/update", response_model=PosConnectorGeraet, dependencies=VERWALTEN)
+def update_anstossen(kennung: str):
+    """
+    Stößt das Firmware-Update von Leser und Tipper an (auch ohne Registrierung).
+    Der Leser erfährt es bei seiner nächsten Meldung (spätestens nach 30 s).
+    """
+    try:
+        return posconnector_register.update_anfordern(kennung)
+    except PosConnectorUnbekannt:
+        raise HTTPException(status_code=404, detail="POS-Connector nicht gefunden.")
+    except UpdateNichtMoeglich as fehler:
+        raise HTTPException(status_code=409, detail=str(fehler))
+
+
+@router.post("/geraete/{kennung}/registrieren", response_model=PosConnectorGeraet, dependencies=VERWALTEN)
+def registrieren(kennung: str, db: Session = Depends(get_db)):
+    """
+    Registriert (koppelt) einen gerade verbundenen POS-Connector. Das Token geht mit seiner nächsten
+    Meldung an ihn, erst danach bekommt er Daten.
+    """
+    try:
+        return registrierung.registrieren(db, kennung)
+    except registrierung.RegistrierungFehler as fehler:
+        raise HTTPException(status_code=fehler.status, detail=str(fehler))
+
+
+@router.patch("/registrierung/{registrierung_id}", response_model=PosConnectorGeraet, dependencies=VERWALTEN)
+def registrierung_aendern(registrierung_id: int, daten: PosRegistrierungAendern, db: Session = Depends(get_db)):
+    """Sperrt bzw. entsperrt einen registrierten POS-Connector, das Token bleibt beim Leser."""
+    try:
+        return registrierung.aendern(db, registrierung_id, daten.aktiv)
+    except registrierung.RegistrierungFehler as fehler:
+        raise HTTPException(status_code=fehler.status, detail=str(fehler))
+
+
+@router.delete("/registrierung/{registrierung_id}", response_model=Erfolg, dependencies=VERWALTEN)
+def registrierung_entfernen(registrierung_id: int, db: Session = Depends(get_db)):
+    """Entfernt die Registrierung. Der Leser verwirft sein Token bei der nächsten Meldung."""
+    try:
+        registrierung.entfernen(db, registrierung_id)
+    except registrierung.RegistrierungFehler as fehler:
+        raise HTTPException(status_code=fehler.status, detail=str(fehler))
+    return Erfolg(success=True)

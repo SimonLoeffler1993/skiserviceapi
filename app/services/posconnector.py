@@ -143,7 +143,7 @@ def aufloesen(db: Session, code: str) -> PosAufloesung:
     return ergebnis
 
 
-def uebergeben(db: Session, daten: PosUebergabe) -> str:
+def uebergeben(db: Session, daten: PosUebergabe, connector: str = "") -> str:
     """
     Vermerkt die Eingabe in der Fremdkasse und setzt je nach Rückmeldung abgeholt bzw. bezahlt,
     alles in einer Transaktion. Gibt den Text für die Antwort zurück.
@@ -183,7 +183,8 @@ def uebergeben(db: Session, daten: PosUebergabe) -> str:
     if daten.uebersprungen:
         hinweise.append("übersprungen ohne Artikelnummer: " + ", ".join(daten.uebersprungen))
     if daten.rueckmeldung != "keine":
-        ereignisse.erfasse(db, "fremdkasse_uebergeben", text="; ".join(hinweise), **bezug)
+        verlauf = ([f"POS-Connector {connector}"] if connector else []) + hinweise
+        ereignisse.erfasse(db, "fremdkasse_uebergeben", text="; ".join(verlauf)[:500], **bezug)
     db.commit()
     text = f"An die Fremdkasse übergeben{': ' + '; '.join(hinweise) if hinweise else ''}"
     logger.info("POS-Connector: %s %s %s", daten.art, daten.vorgang_id, text)
