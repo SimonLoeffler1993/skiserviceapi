@@ -11,7 +11,7 @@ from app.crud import skiservicepreis as crud_skiservicepreis
 from app.schemas.skiservice import AuftragMitMail, AuftragSchema, BindungFertigAntwort, AuftragSkiFertigSchema, AuftragCreateSchema, SkiBindungFertigSchema, AuftragUpdateSchema, AuftragAbgeholtSetzen, SkiCreateSchema, SkiUpdateSchema
 from app.schemas.scanner import ScannerRead, TriggerStatus, ScannerWebSocketMessage
 from app.schemas.mailstatus import MailStatus
-from app.schemas.skiservicepreise import SkiServicePreiseBase, SkiServicePreiseSchema, SkiServicePreisUpdate
+from app.schemas.skiservicepreise import SkiServicePreiseBase, SkiServicePreiseSchema, SkiServicePreisUpdate, SkiServicePreisArchivieren, SkiServicePreisVerwendung
 
 from app.utils.skiscannerguimanager import scanner_gui_manager as scanner_manager
 from app.utils.mail import sendeFertigMail, skizusammenfassen
@@ -172,16 +172,43 @@ async def aendere_preis(preis_id: int, daten: SkiServicePreisUpdate, db: Session
         raise HTTPException(status_code=404, detail="Service nicht gefunden")
     return preis
 
+@router.get("/preise/{preis_id}/verwendung", response_model=SkiServicePreisVerwendung)
+async def preis_verwendung(preis_id: int, db: Session = Depends(get_db)):
+    """
+    Wie viele Ski den Service verknüpfen. Nur ein unbenutzter Service kann gelöscht werden.
+    """
+    if not crud_skiservicepreis.hole_ski_service_preis(db, preis_id):
+        raise HTTPException(status_code=404, detail="Service nicht gefunden")
+    return crud_skiservicepreis.verwendung(db, preis_id)
+
+@router.patch("/preise/{preis_id}/archiviert", response_model=SkiServicePreiseSchema, dependencies=[Depends(recht("preise.verwalten"))])
+async def archiviere_preis(preis_id: int, daten: SkiServicePreisArchivieren, db: Session = Depends(get_db)):
+    """
+    Archiviert einen Service oder stellt ihn wieder her. Archiviert ist er nicht mehr wählbar,
+    bestehende Ski bleiben mit ihm verknüpft.
+    """
+    ergebnis = crud_skiservicepreis.setze_archiviert(db, preis_id, daten.Archiviert)
+    if ergebnis == "nicht_gefunden":
+        raise HTTPException(status_code=404, detail="Service nicht gefunden")
+    if ergebnis == "bindung":
+        raise HTTPException(status_code=409, detail="Der Bindungsservice kann nicht archiviert werden. Erst einen anderen Service als Bindungsservice festlegen.")
+    return ergebnis
+
 @router.delete("/preise/{preis_id}", response_model=Erfolg, dependencies=[Depends(recht("preise.verwalten"))])
 async def loesche_preis(preis_id: int, db: Session = Depends(get_db)):
     """
-    Löscht einen Service. Der aktuelle Bindungsservice kann nicht gelöscht werden.
+    Löscht einen Service endgültig. Geht nur, wenn kein Ski ihn verknüpft, sonst archivieren.
+    Der aktuelle Bindungsservice kann nicht gelöscht werden.
     """
     fehler = crud_skiservicepreis.loesche_ski_service_preis(db, preis_id)
     if fehler == "nicht_gefunden":
         raise HTTPException(status_code=404, detail="Service nicht gefunden")
     if fehler == "bindung":
         raise HTTPException(status_code=409, detail="Der Bindungsservice kann nicht gelöscht werden. Erst einen anderen Service als Bindungsservice festlegen.")
+    if fehler == "verwendet":
+        benutzt = crud_skiservicepreis.verwendung(db, preis_id)
+        anzahl = benutzt.Skis + benutzt.Bindungen
+        raise HTTPException(status_code=409, detail=f"Der Service ist mit {anzahl} {'Ski' if anzahl == 1 else 'Skis'} verknüpft und kann nicht gelöscht werden. Bitte archivieren.")
     return Erfolg(success=True)
 
 @router.post("/neu", response_model=AuftragSchema, dependencies=[Depends(recht("skiservice.anlegen"))])
@@ -209,7 +236,10 @@ async def set_bindungsservice(bindungsserviceid: int, db: Session = Depends(get_
     """
     Setzt den Bindungsservice für einen Skiservice-Auftrag.
     """
-    updated_preis = crud_skiservicepreis.setze_bindungsservice(db, bindungsserviceid)
+    try:
+        updated_preis = crud_skiservicepreis.setze_bindungsservice(db, bindungsserviceid)
+    except crud_skiservicepreis.LeistungArchiviert as e:
+        raise HTTPException(status_code=409, detail=str(e))
     if not updated_preis:
         raise HTTPException(status_code=404, detail="Bindungsservice nicht gefunden")
     return updated_preis

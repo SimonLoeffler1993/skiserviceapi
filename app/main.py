@@ -131,7 +131,7 @@ app.include_router(quittungen.router, prefix=appPrefix, dependencies=[Depends(an
 app.include_router(skiscanner.router, prefix=appPrefix)
 app.include_router(posconnector.router, prefix=appPrefix)
 app.include_router(skiservice.router, prefix=appPrefix, dependencies=schreiben("skiservice.bearbeiten", ausser=(
-    "/preise", "/preise/{preis_id}", "/bindungsservice", "/neu", "/skifertig", "/bindungfertig", "/abgeholt", "/benachrichtigen")))
+    "/preise", "/preise/{preis_id}", "/preise/{preis_id}/archiviert", "/bindungsservice", "/neu", "/skifertig", "/bindungfertig", "/abgeholt", "/benachrichtigen")))
 app.include_router(kasse.router, prefix=appPrefix, dependencies=ganz("kasse.kassieren"))
 app.include_router(einstellungen.router, prefix=appPrefix, dependencies=ganz("einstellungen.verwalten"))
 app.include_router(bindungsdaten.router, prefix=appPrefix, dependencies=schreiben("skiservice.bearbeiten"))

@@ -205,7 +205,7 @@ class AuftragGesperrt(Exception):
 
 
 class LeistungUngueltig(Exception):
-    """Die gewählte Leistung gibt es nicht oder sie ist die Bindungs-Leistung."""
+    """Die gewählte Leistung gibt es nicht, sie ist archiviert oder die Bindungs-Leistung."""
 
 
 def _leistung_anwenden(db: Session, ski: Ski, dienstleistung_id: int | None) -> None:
@@ -217,6 +217,9 @@ def _leistung_anwenden(db: Session, ski: Ski, dienstleistung_id: int | None) -> 
         raise LeistungUngueltig(f"Leistung {dienstleistung_id} nicht gefunden.")
     if leistung.Bindung:
         raise LeistungUngueltig("Die Bindungs-Leistung kann nicht als Service gewählt werden.")
+    # Archiviert: nicht mehr neu wählbar, ein Ski, der sie schon hat, behält sie
+    if leistung.Archiviert and ski.dienstleistung_id != leistung.id:
+        raise LeistungUngueltig(f"Der Service „{leistung.Service}“ ist archiviert und kann nicht mehr gewählt werden.")
     ski.dienstleistung_id = leistung.id
     if not ski.service:
         ski.service = leistung.Service

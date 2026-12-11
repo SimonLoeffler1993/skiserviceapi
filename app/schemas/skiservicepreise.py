@@ -15,6 +15,7 @@ class SkiServicePreiseBase(BaseModel):
 
 class SkiServicePreiseSchema(SkiServicePreiseBase):
     id: int
+    archiviert: bool = Field(default=False, alias="Archiviert")
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
 class SkiServicePreisUpdate(BaseModel):
@@ -25,3 +26,14 @@ class SkiServicePreisUpdate(BaseModel):
     preis: Optional[int] = Field(default=None, alias="Preis", ge=0)
     # Leer bzw. null entfernt die Zuordnung
     artikelnummer: Artikelnummer = Field(default=None, alias="Artikelnummer")
+
+
+class SkiServicePreisArchivieren(BaseModel):
+    """Archivieren oder wiederherstellen."""
+    Archiviert: bool
+
+
+class SkiServicePreisVerwendung(BaseModel):
+    """Wie viele Ski mit der Leistung verknüpft sind: als Service und als Bindungscheck."""
+    Skis: int
+    Bindungen: int
