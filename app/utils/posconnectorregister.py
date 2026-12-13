@@ -124,10 +124,13 @@ class PosConnectorRegister:
             return uebergabe.token
 
     def uebergabe_offen(self, chip_id: str) -> bool:
-        """Token wartet noch auf den Leser oder ist ausgeliefert, aber noch nicht bestätigt."""
+        """
+        Token wartet noch auf den Leser oder ist ausgeliefert, aber noch nicht bestätigt. Die Frist gilt für beides:
+        ging die Antwort mit dem Token verloren, muss im Center erneut registriert werden können.
+        """
         with self._sperre:
             uebergabe = self._uebergaben.get(chip_id)
-            return uebergabe is not None and (uebergabe.ausgeliefert or datetime.now(timezone.utc) <= uebergabe.bis)
+            return uebergabe is not None and datetime.now(timezone.utc) <= uebergabe.bis
 
     def uebergabe_erledigt(self, chip_id: str) -> None:
         with self._sperre:
