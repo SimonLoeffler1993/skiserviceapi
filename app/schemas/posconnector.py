@@ -62,6 +62,38 @@ class PosUebergabe(BaseModel):
     rueckmeldung: Rueckmeldung = "verlauf"
     # Positionen ohne Artikelnummer, die der Leser übersprungen hat (für den Verlaufstext)
     uebersprungen: list[Annotated[str, StringConstraints(max_length=200)]] = Field(default_factory=list, max_length=50)
+    # Aus dem Center gesendet (siehe utils/posconnectorauftraege.py), None = gescannt
+    auftrag_id: Optional[str] = Field(default=None, max_length=40)
+
+
+class PosSenden(BaseModel):
+    """Center: Vorgang an einen POS-Connector senden."""
+    art: Literal["service", "verleih"]
+    vorgang_id: int
+
+
+class PosSendeStand(BaseModel):
+    """
+    wartet = Leser hat noch nicht abgeholt, gesendet = wird eingegeben, eingegeben, fehlgeschlagen,
+    abgelaufen = nicht abgeholt (nichts eingegeben), unbekannt = keine Rückmeldung, an der Kasse prüfen
+    """
+    id: str
+    stand: Literal["wartet", "gesendet", "eingegeben", "fehlgeschlagen", "abgelaufen", "unbekannt"]
+    meldung: Optional[str] = None
+
+
+class PosWartenAntwort(BaseModel):
+    """Antwort an den wartenden Leser, ohne Auftrag leer."""
+    auftrag_id: Optional[str] = None
+    # Wie vom Etikett gescannt, der Leser löst ihn damit selbst auf
+    code: Optional[str] = None
+
+
+class PosErgebnis(BaseModel):
+    """Leser: Ergebnis eines aus dem Center gesendeten Vorgangs."""
+    auftrag_id: str = Field(max_length=40)
+    ok: bool
+    meldung: Optional[str] = Field(default=None, max_length=500)
 
 
 class PosConnectorMeldung(BaseModel):
@@ -85,6 +117,11 @@ class PosConnectorMeldung(BaseModel):
     rueckmeldung: Optional[Rueckmeldung] = None
     # In der Web-Oberfläche des Lesers geändert und noch nicht übernommen: dann gilt der Wert des Lesers
     rueckmeldung_geaendert: bool = False
+    # Betrieb ohne Handscanner, Abgleich wie bei rueckmeldung
+    ohne_handscanner: Optional[bool] = None
+    ohne_handscanner_geaendert: bool = False
+    # Nimmt Vorgänge aus dem Center an (/posconnector/warten)
+    senden_faehig: bool = False
 
 
 # ja = registriert und vom Leser bestätigt, uebertragung = registriert, Token noch nicht beim Leser
@@ -119,15 +156,17 @@ class PosMeldenAntwort(BaseModel):
     registrierung: Optional[str] = None
     # Nur bei registriert = "ja": der gültige Vermerk nach dem Eingeben, der Leser übernimmt ihn
     rueckmeldung: Optional[Rueckmeldung] = None
+    ohne_handscanner: Optional[bool] = None
 
 
 class PosRegistrierungAendern(BaseModel):
     """Nur die angegebenen Felder werden geändert."""
     aktiv: Optional[bool] = None
     rueckmeldung: Optional[Rueckmeldung] = None
+    ohne_handscanner: Optional[bool] = None
 
     @model_validator(mode="after")
     def _etwas_angegeben(self):
-        if self.aktiv is None and self.rueckmeldung is None:
-            raise ValueError("aktiv oder rueckmeldung angeben")
+        if self.aktiv is None and self.rueckmeldung is None and self.ohne_handscanner is None:
+            raise ValueError("aktiv, rueckmeldung oder ohne_handscanner angeben")
         return self

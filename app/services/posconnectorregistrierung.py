@@ -40,6 +40,16 @@ class RegistrierungFehler(Exception):
 
 
 @dataclass(frozen=True)
+class MeldungAbgleich:
+    """Für die Antwort auf /melden. Die Einstellungen nur bei registriert = "ja"."""
+    registriert: str
+    # Einmalig nach dem Registrieren
+    token: str | None = None
+    rueckmeldung: str | None = None
+    ohne_handscanner: bool | None = None
+
+
+@dataclass(frozen=True)
 class PosConnectorInfo:
     id: int
     name: str
@@ -76,17 +86,16 @@ def _nach_token(db: Session, token: str | None) -> PosConnector | None:
 # --- Meldung des Lesers ------------------------------------------------------
 
 def bei_meldung(db: Session, meldung: PosConnectorMeldung, token: str | None,
-                quelle: str | None) -> tuple[str, str | None, str | None]:
+                quelle: str | None) -> MeldungAbgleich:
     """
-    Für die Antwort auf /melden: ("ja" | "gesperrt" | "nein", neues Token oder None, gültiger Vermerk oder None).
-    Bestätigt die Registrierung bei der ersten Meldung mit dem Token und gleicht den Vermerk nach dem Eingeben ab:
-    es gilt die Datenbank, außer er wurde im Leser geändert oder noch nie abgeglichen.
+    Bestätigt die Registrierung bei der ersten Meldung mit dem Token und gleicht den Vermerk nach dem Eingeben und
+    den Betrieb ohne Handscanner ab: es gilt die Datenbank, außer im Leser geändert oder noch nie abgeglichen.
     """
     chip_id = meldung.chip_id.upper() if meldung.chip_id else None
     eintrag = _nach_token(db, token)
     if eintrag is not None and eintrag.Chip_ID == chip_id:
         if not eintrag.Aktiv:
-            return "gesperrt", None, None
+            return MeldungAbgleich("gesperrt")
         geaendert = False
         if eintrag.Bestaetigt_Am is None:
             eintrag.Bestaetigt_Am = datetime.now()
@@ -98,14 +107,18 @@ def bei_meldung(db: Session, meldung: PosConnectorMeldung, token: str | None,
             geaendert = True
         if meldung.rueckmeldung and (meldung.rueckmeldung_geaendert or eintrag.Rueckmeldung is None):
             geaendert = _rueckmeldung_setzen(db, eintrag, meldung.rueckmeldung, "im Leser") or geaendert
+        if meldung.ohne_handscanner is not None and eintrag.Ohne_Handscanner != meldung.ohne_handscanner \
+                and (meldung.ohne_handscanner_geaendert or eintrag.Ohne_Handscanner is None):
+            eintrag.Ohne_Handscanner = meldung.ohne_handscanner
+            geaendert = True
         if geaendert:
             db.commit()
-        return "ja", None, eintrag.Rueckmeldung
+        return MeldungAbgleich("ja", rueckmeldung=eintrag.Rueckmeldung, ohne_handscanner=eintrag.Ohne_Handscanner)
     # Kein oder ein fremdes/entferntes Token: ein frisch registriertes übergeben, falls eines wartet
     neues = posconnector_register.uebergabe_abholen(chip_id, quelle) if chip_id else None
     if neues:
         logger.info("POS-Connector %s (%s): Registrierungs-Token übergeben", meldung.name, chip_id)
-    return "nein", neues, None
+    return MeldungAbgleich("nein", token=neues)
 
 
 # --- Zugriff für /aufloesen und /uebergeben ----------------------------------
@@ -167,8 +180,8 @@ def registrieren(db: Session, kennung: str) -> PosConnectorGeraet:
 
 
 def aendern(db: Session, registrierung_id: int, aktiv: bool | None = None,
-            rueckmeldung: str | None = None) -> PosConnectorGeraet:
-    """Sperren/Entsperren und Vermerk nach dem Eingeben, None = unverändert."""
+            rueckmeldung: str | None = None, ohne_handscanner: bool | None = None) -> PosConnectorGeraet:
+    """Sperren/Entsperren, Vermerk nach dem Eingeben und Betrieb ohne Handscanner, None = unverändert."""
     eintrag = db.get(PosConnector, registrierung_id)
     if eintrag is None:
         raise RegistrierungFehler(404, "Registrierung nicht gefunden.")
@@ -178,6 +191,8 @@ def aendern(db: Session, registrierung_id: int, aktiv: bool | None = None,
                            text=f"{eintrag.Name} ({eintrag.Chip_ID})")
     if rueckmeldung is not None:
         _rueckmeldung_setzen(db, eintrag, rueckmeldung, "im Center")
+    if ohne_handscanner is not None:
+        eintrag.Ohne_Handscanner = ohne_handscanner
     db.commit()
     return next(g for g in liste(db) if g.kennung == eintrag.Chip_ID)
 
@@ -233,13 +248,15 @@ def liste(db: Session) -> list[PosConnectorGeraet]:
         }
         geraet = geraete.get(eintrag.Chip_ID)
         if geraet is not None:
-            # Der gemeldete Vermerk kann älter sein als eine Änderung im Center
+            # Die gemeldeten Einstellungen können älter sein als eine Änderung im Center
             angaben["rueckmeldung"] = eintrag.Rueckmeldung or geraet.rueckmeldung
+            if eintrag.Ohne_Handscanner is not None:
+                angaben["ohne_handscanner"] = eintrag.Ohne_Handscanner
             geraete[eintrag.Chip_ID] = geraet.model_copy(update=angaben)
         else:
             geraete[eintrag.Chip_ID] = PosConnectorGeraet(
                 name=eintrag.Name, chip_id=eintrag.Chip_ID, kennung=eintrag.Chip_ID, verbunden=False,
-                rueckmeldung=eintrag.Rueckmeldung, **angaben,
+                rueckmeldung=eintrag.Rueckmeldung, ohne_handscanner=eintrag.Ohne_Handscanner, **angaben,
             )
     return sorted(geraete.values(), key=lambda g: g.name.casefold())
 

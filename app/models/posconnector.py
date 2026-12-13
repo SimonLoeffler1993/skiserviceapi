@@ -30,3 +30,6 @@ class PosConnector(Base):
     # Was nach dem Eingeben in der Fremdkasse passiert: keine | verlauf | abgeholt | bezahlt_abgeholt, im Center und
     # im Leser änderbar. NULL = noch nicht abgeglichen, dann gilt der Wert, den der Leser mitschickt
     Rueckmeldung: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # Betrieb ohne Handscanner: Vorgänge kommen nur aus dem Center, der fehlende Scanner ist kein Fehler.
+    # Im Center und im Leser änderbar, NULL = noch nicht abgeglichen
+    Ohne_Handscanner: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
