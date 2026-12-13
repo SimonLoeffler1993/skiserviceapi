@@ -112,6 +112,20 @@ def registrieren(kennung: str, db: Session = Depends(get_db)):
         raise HTTPException(status_code=fehler.status, detail=str(fehler))
 
 
+# :path, weil die Kennung älterer Firmware der frei gewählte Name ist und "/" enthalten kann
+@router.delete("/geraete/{kennung:path}", response_model=Erfolg, dependencies=VERWALTEN)
+def geraet_loeschen(kennung: str, db: Session = Depends(get_db)):
+    """
+    Löscht einen getrennten POS-Connector aus der Liste, registriert oder nicht, samt Registrierung.
+    409, solange er verbunden ist.
+    """
+    try:
+        registrierung.loeschen(db, kennung)
+    except registrierung.RegistrierungFehler as fehler:
+        raise HTTPException(status_code=fehler.status, detail=str(fehler))
+    return Erfolg(success=True)
+
+
 @router.patch("/registrierung/{registrierung_id}", response_model=PosConnectorGeraet, dependencies=VERWALTEN)
 def registrierung_aendern(registrierung_id: int, daten: PosRegistrierungAendern, db: Session = Depends(get_db)):
     """Sperrt bzw. entsperrt einen registrierten POS-Connector, das Token bleibt beim Leser."""

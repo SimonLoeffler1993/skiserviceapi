@@ -22,6 +22,10 @@ class UpdateNichtMoeglich(Exception):
     pass
 
 
+class NochVerbunden(Exception):
+    pass
+
+
 class ScannerRegister:
     def __init__(self):
         self._geraete: dict[str, ScannerGeraet] = {}
@@ -78,6 +82,17 @@ class ScannerRegister:
             self._geraete[name] = geraet
             self._update_offen.add(name)
             return geraet
+
+    def entfernen(self, name: str) -> None:
+        """Vergisst einen getrennten Scanner. Ein verbundener wäre mit der nächsten Meldung wieder da."""
+        with self._sperre:
+            geraet = self._geraete.get(name)
+            if geraet is None:
+                raise ScannerUnbekannt(name)
+            if datetime.now(timezone.utc) - geraet.zuletzt < VERBUNDEN_ZEITRAUM:
+                raise NochVerbunden("Der Scanner ist noch verbunden. Bitte zuerst ausschalten.")
+            del self._geraete[name]
+            self._update_offen.discard(name)
 
     def liste(self) -> list[ScannerGeraet]:
         with self._sperre:

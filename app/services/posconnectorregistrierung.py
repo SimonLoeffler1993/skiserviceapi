@@ -26,7 +26,7 @@ from app.models.benutzer import Benutzer
 from app.models.posconnector import PosConnector
 from app.schemas.posconnector import PosConnectorGeraet, PosConnectorMeldung
 from app.services import ereignisse
-from app.utils.posconnectorregister import kennung_von, posconnector_register
+from app.utils.posconnectorregister import NochVerbunden, kennung_von, posconnector_register
 
 logger = logging.getLogger(__name__)
 
@@ -157,10 +157,30 @@ def entfernen(db: Session, registrierung_id: int) -> None:
     eintrag = db.get(PosConnector, registrierung_id)
     if eintrag is None:
         raise RegistrierungFehler(404, "Registrierung nicht gefunden.")
+    _registrierung_loeschen(db, eintrag)
+
+
+def _registrierung_loeschen(db: Session, eintrag: PosConnector) -> None:
     ereignisse.erfasse(db, "posconnector_entfernt", text=f"{eintrag.Name} ({eintrag.Chip_ID})")
     posconnector_register.uebergabe_erledigt(eintrag.Chip_ID)
     db.delete(eintrag)
     db.commit()
+
+
+def loeschen(db: Session, kennung: str) -> None:
+    """
+    Nimmt ein getrenntes Gerät ganz aus der Liste, auch nie registrierte, samt Registrierung, falls vorhanden.
+    Meldet es sich wieder, erscheint es neu und muss neu registriert werden.
+    """
+    try:
+        gemeldet = posconnector_register.entfernen(kennung)
+    except NochVerbunden as fehler:
+        raise RegistrierungFehler(409, str(fehler))
+    eintrag = db.scalar(select(PosConnector).where(PosConnector.Chip_ID == kennung))
+    if eintrag is not None:
+        _registrierung_loeschen(db, eintrag)
+    elif not gemeldet:
+        raise RegistrierungFehler(404, "POS-Connector nicht gefunden.")
 
 
 def _status(eintrag: PosConnector) -> str:

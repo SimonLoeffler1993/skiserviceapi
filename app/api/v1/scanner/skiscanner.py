@@ -3,10 +3,11 @@ from app.core.zugriff import ANONYM, Zugriff, angemeldet, darf_anonym_lesen, ger
 from sqlalchemy.orm import Session
 
 from app.api.v1.health import health_antwort
+from app.schemas.antwort import Erfolg
 from app.schemas.health import HealthAntwort, MeldenAntwort
 from app.schemas.scanner import ScanAntwort, ScannerGeraet, ScannerMeldung, ScannerRead
 from app.services.scanner import scan_auswerten
-from app.utils.scannerregister import ScannerUnbekannt, UpdateNichtMoeglich, scanner_register
+from app.utils.scannerregister import NochVerbunden, ScannerUnbekannt, UpdateNichtMoeglich, scanner_register
 from app.utils.skiscannerguimanager import scanner_gui_manager as scanner_manager
 from app.db.deps import get_db
 
@@ -64,6 +65,19 @@ def update_anstossen(name: str):
         raise HTTPException(status_code=404, detail="Scanner nicht gefunden.")
     except UpdateNichtMoeglich as fehler:
         raise HTTPException(status_code=409, detail=str(fehler))
+
+
+# :path, weil der frei gewählte Name "/" enthalten kann
+@router.delete("/geraete/{name:path}", response_model=Erfolg, dependencies=[Depends(recht("geraete.verwalten"))])
+def geraet_loeschen(name: str):
+    """Löscht einen getrennten Scanner aus der Liste, 409 solange er verbunden ist. Meldet er sich wieder, erscheint er neu."""
+    try:
+        scanner_register.entfernen(name)
+    except ScannerUnbekannt:
+        raise HTTPException(status_code=404, detail="Scanner nicht gefunden.")
+    except NochVerbunden as fehler:
+        raise HTTPException(status_code=409, detail=str(fehler))
+    return Erfolg(success=True)
 
 
 @router.websocket("/data")

@@ -23,6 +23,10 @@ class UpdateNichtMoeglich(Exception):
     pass
 
 
+class NochVerbunden(Exception):
+    pass
+
+
 def kennung_von(meldung: PosConnectorMeldung) -> str:
     """Eindeutig je Gerät: die Chip-ID, bei älterer Firmware ohne Chip-ID der Name."""
     return meldung.chip_id.upper() if meldung.chip_id else f"name:{meldung.name}"
@@ -103,6 +107,21 @@ class PosConnectorRegister:
             if geraet is None or datetime.now(timezone.utc) - geraet.zuletzt >= VERBUNDEN_ZEITRAUM:
                 return None
             return geraet
+
+    def entfernen(self, kennung: str) -> bool:
+        """
+        Vergisst ein getrenntes Gerät samt offenem Update und offener Token-Übergabe. False = war nicht bekannt.
+        Verbundene Geräte nicht: sie wären mit der nächsten Meldung wieder da.
+        """
+        with self._sperre:
+            geraet = self._geraete.get(kennung)
+            if geraet is not None and datetime.now(timezone.utc) - geraet.zuletzt < VERBUNDEN_ZEITRAUM:
+                raise NochVerbunden("Der POS-Connector ist noch verbunden. Bitte zuerst ausschalten.")
+            self._geraete.pop(kennung, None)
+            self._quellen.pop(kennung, None)
+            self._update_offen.discard(kennung)
+            self._uebergaben.pop(kennung, None)
+            return geraet is not None
 
     # --- Registrierung -------------------------------------------------------
 
