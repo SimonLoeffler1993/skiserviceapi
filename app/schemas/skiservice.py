@@ -26,12 +26,16 @@ class SkiSchema(BaseModel):
     bindung_status: bool = False
     gepueft: Optional[date] = None
     bindungsdaten: Optional[BindungsdatenRead] = None
+    # Gewählte Leistung, leer bei alten Ski ohne Zuordnung
+    dienstleistung_id: Optional[int] = None
 
     model_config = {"from_attributes": True}
 
 class SkiCreateSchema(BaseModel):
     service: str
     preis: float
+    # Gewählte Leistung aus der Preisliste (Artikelnummer der Fremdkasse)
+    dienstleistung_id: Optional[int] = None
     komentar: Optional[str] = None
     bindung_preis: float
     bindung_check: bool
@@ -118,6 +122,7 @@ class AuftragAbgeholtSetzen(BaseModel):
 
 class SkiUpdateSchema(BaseModel):
     service: Optional[str] = None
+    dienstleistung_id: Optional[int] = None
     preis: Optional[float] = Field(default=None, ge=0)
     komentar: Optional[str] = None
     bindung_check: Optional[bool] = None

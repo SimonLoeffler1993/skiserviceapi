@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, Integer, String
+from sqlalchemy import Boolean, Integer, String, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -10,3 +10,7 @@ class SkiServicePreise(Base):
     Service: Mapped[str] = mapped_column("Service", String(100), nullable=False)
     Preis: Mapped[str] = mapped_column("Preis", String(50), nullable=False)
     Bindung: Mapped[bool] = mapped_column("Check", Boolean, default=None, nullable=True)
+    # Artikelnummer in der Fremdkasse (POS-Connector), leer = keine Zuordnung
+    Artikelnummer: Mapped[str | None] = mapped_column("Artikelnummer", String(64), nullable=True)
+    # Archiviert: nicht mehr wählbar, bleibt aber mit bestehenden Skis verknüpft (Löschen nur ohne Verknüpfung)
+    Archiviert: Mapped[bool] = mapped_column("Archiviert", Boolean, nullable=False, default=False, server_default=false())

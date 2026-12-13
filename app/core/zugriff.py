@@ -394,7 +394,7 @@ async def nur_geraetesitzung(zugriff: Zugriff = Depends(hole_zugriff)) -> Zugrif
     return zugriff
 
 
-def geraet_oder_angemeldet(bereich: Literal["scanner", "terminal"], benutzer_recht: str | None = None):
+def geraet_oder_angemeldet(bereich: Literal["scanner", "terminal", "posconnector"], benutzer_recht: str | None = None):
     """
     Geräteschlüssel des Bereichs oder ein angemeldeter Benutzer (mit benutzer_recht, falls angegeben).
     Ohne Zugangsdaten nur, solange GERAETESCHLUESSEL_ERZWINGEN aus ist; beim Kundenterminal

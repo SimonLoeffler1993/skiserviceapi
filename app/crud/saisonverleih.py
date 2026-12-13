@@ -8,7 +8,7 @@ from app.models.saisonverleih import SkiSaisonverleihPreise, SaisonVerleih, Sais
 from app.models.materialski import EigenSki
 from app.models.materialschuh import EigenSchuh
 from app.models.materialstock import Skistock
-from app.schemas.saisonverleih import SaisonVerleihCreate, VerleihAnlegenErgebnis, VerleihBelegung, SaisonVerleihPreisBase, SaisonVerleihUpdate, SaisonVerleihMaterialBase, SaisonVerleihMaterialUpdate
+from app.schemas.saisonverleih import SaisonVerleihCreate, VerleihAnlegenErgebnis, VerleihBelegung, SaisonVerleihPreisBase, SaisonVerleihPreisUpdate, SaisonVerleihUpdate, SaisonVerleihMaterialBase, SaisonVerleihMaterialUpdate
 from app.crud import saison as crud_saison
 from app.crud.kunde import kunde_name_bedingungen
 from app.utils.skiEttiket import SkiEttiket
@@ -30,12 +30,22 @@ def create_saisonverleihpreis(db: Session, preis_data: SaisonVerleihPreisBase):
         vonL=preis_data.vonL,
         bisL=preis_data.bisL,
         SkiArt_ID=preis_data.SkiArt_ID,
-        inaktiv=0
+        inaktiv=0,
+        Artikelnummer=preis_data.Artikelnummer,
     )
     db.add(new_preis)
     db.commit()
     db.refresh(new_preis)
     return new_preis
+
+def aendere_saisonverleihpreis(db: Session, preis_id: int, daten: SaisonVerleihPreisUpdate):
+    preis = db.get(SkiSaisonverleihPreise, preis_id)
+    if preis is None:
+        return None
+    preis.Artikelnummer = daten.Artikelnummer
+    db.commit()
+    db.refresh(preis)
+    return preis
 
 def get_saisonverleih(db: Session, saisonverleih_id: int):
     return db.query(SaisonVerleih).filter(SaisonVerleih.ID == saisonverleih_id).first()

@@ -8,6 +8,7 @@ from decimal import Decimal
 from app.db.base import Base
 from app.models.kunde import SkiKunde
 from app.models.benutzer import Benutzer
+from app.models.skiservicepreise import SkiServicePreise
 
 class Ski(Base):
     __tablename__ = "ski"
@@ -28,6 +29,17 @@ class Ski(Base):
     sack: Mapped[int] = mapped_column("Sack", Integer, default=0)
     bindung_status: Mapped[bool] = mapped_column("BindungStatus", Boolean, default=False)
     gepueft: Mapped[Optional[date]] = mapped_column("Gepueft", Date)
+    # Gewählte Leistung (1 Leistung : n Ski), liefert u.a. die Artikelnummer der Fremdkasse.
+    # Name und Preis bleiben zusätzlich als Kopie am Ski, damit alte Aufträge unverändert bleiben.
+    dienstleistung_id: Mapped[Optional[int]] = mapped_column(
+        "Dienstleistung_ID", ForeignKey("dienstleistung.id", ondelete="SET NULL"), nullable=True, index=True)
+    # Bindungs-Leistung, die beim Beauftragen des Bindungschecks galt
+    bindung_dienstleistung_id: Mapped[Optional[int]] = mapped_column(
+        "Bindung_Dienstleistung_ID", ForeignKey("dienstleistung.id", ondelete="SET NULL"), nullable=True, index=True)
+    dienstleistung: Mapped[Optional["SkiServicePreise"]] = relationship(
+        "SkiServicePreise", foreign_keys=[dienstleistung_id], viewonly=True)
+    bindung_dienstleistung: Mapped[Optional["SkiServicePreise"]] = relationship(
+        "SkiServicePreise", foreign_keys=[bindung_dienstleistung_id], viewonly=True)
 
     # Relation zu Auftrag
     auftrag: Mapped["Auftrag"] = relationship("Auftrag", back_populates="skis")

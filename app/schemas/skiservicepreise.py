@@ -1,16 +1,21 @@
 from pydantic import BaseModel, Field, ConfigDict
 from typing import Optional
 
+from app.schemas.posconnector import Artikelnummer
+
 class SkiServicePreiseBase(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     service: str = Field(alias="Service", max_length=100)
     preis: int = Field(alias="Preis")
     bindung: Optional[bool] = Field(default=None, alias="Bindung")
+    # Artikelnummer in der Fremdkasse (POS-Connector)
+    artikelnummer: Artikelnummer = Field(default=None, alias="Artikelnummer")
 
 
 class SkiServicePreiseSchema(SkiServicePreiseBase):
     id: int
+    archiviert: bool = Field(default=False, alias="Archiviert")
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
 class SkiServicePreisUpdate(BaseModel):
@@ -19,3 +24,16 @@ class SkiServicePreisUpdate(BaseModel):
 
     service: Optional[str] = Field(default=None, alias="Service", min_length=1, max_length=100)
     preis: Optional[int] = Field(default=None, alias="Preis", ge=0)
+    # Leer bzw. null entfernt die Zuordnung
+    artikelnummer: Artikelnummer = Field(default=None, alias="Artikelnummer")
+
+
+class SkiServicePreisArchivieren(BaseModel):
+    """Archivieren oder wiederherstellen."""
+    Archiviert: bool
+
+
+class SkiServicePreisVerwendung(BaseModel):
+    """Wie viele Ski mit der Leistung verknüpft sind: als Service und als Bindungscheck."""
+    Skis: int
+    Bindungen: int

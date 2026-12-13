@@ -40,6 +40,11 @@ def _verleih_setzen(verleih: SaisonVerleih, bezahlt: bool, datum: date | None) -
     return True
 
 
+# Ohne Commit und ohne Ereignis, z.B. für den POS-Connector (Fremdkasse). Gibt zurück, ob sich etwas geändert hat.
+auftrag_bezahlt_anwenden = _auftrag_setzen
+verleih_bezahlt_anwenden = _verleih_setzen
+
+
 def quittung_bezahlt_setzen(db: Session, quittung: Quittung, bezahlt: bool, datum: date) -> bool:
     """
     Setzt die Quittung und alle Aufträge und Verleihe darauf auf (nicht) bezahlt, ohne Commit.
