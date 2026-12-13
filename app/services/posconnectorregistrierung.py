@@ -44,6 +44,27 @@ class PosConnectorInfo:
     id: int
     name: str
     chip_id: str
+    # Vermerk nach dem Eingeben, None = noch nicht abgeglichen
+    rueckmeldung: str | None = None
+
+
+RUECKMELDUNG_TEXTE = {
+    "keine": "nichts vermerken",
+    "verlauf": "nur im Verlauf vermerken",
+    "abgeholt": "als abgeholt markieren",
+    "bezahlt_abgeholt": "als bezahlt und abgeholt markieren",
+}
+
+
+def _rueckmeldung_setzen(db: Session, eintrag: PosConnector, neu: str, wo: str) -> bool:
+    """Ohne Commit. Steht im Verlauf, weil der Connector damit Vorgänge bezahlt setzen kann."""
+    if eintrag.Rueckmeldung == neu:
+        return False
+    alt = RUECKMELDUNG_TEXTE.get(eintrag.Rueckmeldung or "")
+    ereignisse.erfasse(db, "posconnector_vermerk", text=f"{eintrag.Name} ({eintrag.Chip_ID}), {wo}: "
+                                                        f"{alt + ' → ' if alt else ''}{RUECKMELDUNG_TEXTE[neu]}")
+    eintrag.Rueckmeldung = neu
+    return True
 
 
 def _nach_token(db: Session, token: str | None) -> PosConnector | None:
@@ -55,16 +76,17 @@ def _nach_token(db: Session, token: str | None) -> PosConnector | None:
 # --- Meldung des Lesers ------------------------------------------------------
 
 def bei_meldung(db: Session, meldung: PosConnectorMeldung, token: str | None,
-                quelle: str | None) -> tuple[str, str | None]:
+                quelle: str | None) -> tuple[str, str | None, str | None]:
     """
-    Registrierungsstand für die Antwort auf /melden: ("ja" | "gesperrt" | "nein", neues Token oder None).
-    Bestätigt die Registrierung bei der ersten Meldung mit dem Token.
+    Für die Antwort auf /melden: ("ja" | "gesperrt" | "nein", neues Token oder None, gültiger Vermerk oder None).
+    Bestätigt die Registrierung bei der ersten Meldung mit dem Token und gleicht den Vermerk nach dem Eingeben ab:
+    es gilt die Datenbank, außer er wurde im Leser geändert oder noch nie abgeglichen.
     """
     chip_id = meldung.chip_id.upper() if meldung.chip_id else None
     eintrag = _nach_token(db, token)
     if eintrag is not None and eintrag.Chip_ID == chip_id:
         if not eintrag.Aktiv:
-            return "gesperrt", None
+            return "gesperrt", None, None
         geaendert = False
         if eintrag.Bestaetigt_Am is None:
             eintrag.Bestaetigt_Am = datetime.now()
@@ -74,14 +96,16 @@ def bei_meldung(db: Session, meldung: PosConnectorMeldung, token: str | None,
         if eintrag.Name != meldung.name:
             eintrag.Name = meldung.name
             geaendert = True
+        if meldung.rueckmeldung and (meldung.rueckmeldung_geaendert or eintrag.Rueckmeldung is None):
+            geaendert = _rueckmeldung_setzen(db, eintrag, meldung.rueckmeldung, "im Leser") or geaendert
         if geaendert:
             db.commit()
-        return "ja", None
+        return "ja", None, eintrag.Rueckmeldung
     # Kein oder ein fremdes/entferntes Token: ein frisch registriertes übergeben, falls eines wartet
     neues = posconnector_register.uebergabe_abholen(chip_id, quelle) if chip_id else None
     if neues:
         logger.info("POS-Connector %s (%s): Registrierungs-Token übergeben", meldung.name, chip_id)
-    return "nein", neues
+    return "nein", neues, None
 
 
 # --- Zugriff für /aufloesen und /uebergeben ----------------------------------
@@ -91,7 +115,8 @@ def _pruefe_token(token: str | None) -> PosConnectorInfo | None:
         eintrag = _nach_token(db, token)
         if eintrag is None or not eintrag.Aktiv:
             return None
-        return PosConnectorInfo(id=eintrag.ID, name=eintrag.Name, chip_id=eintrag.Chip_ID)
+        return PosConnectorInfo(id=eintrag.ID, name=eintrag.Name, chip_id=eintrag.Chip_ID,
+                                rueckmeldung=eintrag.Rueckmeldung)
 
 
 async def registrierter_posconnector(request: Request, zugriff: Zugriff = Depends(hole_zugriff)) -> PosConnectorInfo:
@@ -141,15 +166,19 @@ def registrieren(db: Session, kennung: str) -> PosConnectorGeraet:
     return next(g for g in liste(db) if g.kennung == chip_id)
 
 
-def aendern(db: Session, registrierung_id: int, aktiv: bool) -> PosConnectorGeraet:
+def aendern(db: Session, registrierung_id: int, aktiv: bool | None = None,
+            rueckmeldung: str | None = None) -> PosConnectorGeraet:
+    """Sperren/Entsperren und Vermerk nach dem Eingeben, None = unverändert."""
     eintrag = db.get(PosConnector, registrierung_id)
     if eintrag is None:
         raise RegistrierungFehler(404, "Registrierung nicht gefunden.")
-    if eintrag.Aktiv != aktiv:
+    if aktiv is not None and eintrag.Aktiv != aktiv:
         eintrag.Aktiv = aktiv
         ereignisse.erfasse(db, "posconnector_entsperrt" if aktiv else "posconnector_gesperrt",
                            text=f"{eintrag.Name} ({eintrag.Chip_ID})")
-        db.commit()
+    if rueckmeldung is not None:
+        _rueckmeldung_setzen(db, eintrag, rueckmeldung, "im Center")
+    db.commit()
     return next(g for g in liste(db) if g.kennung == eintrag.Chip_ID)
 
 
@@ -204,10 +233,13 @@ def liste(db: Session) -> list[PosConnectorGeraet]:
         }
         geraet = geraete.get(eintrag.Chip_ID)
         if geraet is not None:
+            # Der gemeldete Vermerk kann älter sein als eine Änderung im Center
+            angaben["rueckmeldung"] = eintrag.Rueckmeldung or geraet.rueckmeldung
             geraete[eintrag.Chip_ID] = geraet.model_copy(update=angaben)
         else:
             geraete[eintrag.Chip_ID] = PosConnectorGeraet(
-                name=eintrag.Name, chip_id=eintrag.Chip_ID, kennung=eintrag.Chip_ID, verbunden=False, **angaben,
+                name=eintrag.Name, chip_id=eintrag.Chip_ID, kennung=eintrag.Chip_ID, verbunden=False,
+                rueckmeldung=eintrag.Rueckmeldung, **angaben,
             )
     return sorted(geraete.values(), key=lambda g: g.name.casefold())
 

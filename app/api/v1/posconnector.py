@@ -45,11 +45,12 @@ def aufloesen(anfrage: PosAufloesenAnfrage, db: Session = Depends(get_db),
 def uebergeben(daten: PosUebergabe, db: Session = Depends(get_db),
                connector: PosConnectorInfo = Depends(registrierter_posconnector)):
     """
-    Nach dem Eingeben in der Fremdkasse: vermerkt es im Verlauf und setzt je nach rueckmeldung
+    Nach dem Eingeben in der Fremdkasse: vermerkt es im Verlauf und setzt je nach Einstellung des Connectors
     (keine, verlauf, abgeholt, bezahlt_abgeholt) den Vorgang abgeholt bzw. bezahlt (ohne Quittung).
     """
     try:
-        return Meldung(success=True, message=posconnector.uebergeben(db, daten, connector.name))
+        return Meldung(success=True, message=posconnector.uebergeben(
+            db, daten, connector.name, connector.rueckmeldung))
     except posconnector.VorgangNichtGefunden as fehler:
         raise HTTPException(status_code=404, detail=str(fehler))
 
@@ -73,9 +74,9 @@ def melden(meldung: PosConnectorMeldung, request: Request, db: Session = Depends
     )
     if not datenbank_ok:
         return antwort
-    stand, token = registrierung.bei_meldung(db, meldung, request.headers.get(registrierung.TOKEN_KOPF), quelle)
+    stand, token, rueckmeldung = registrierung.bei_meldung(db, meldung, request.headers.get(registrierung.TOKEN_KOPF), quelle)
     return PosMeldenAntwort(status="ok", datenbank=True, update=True if update else None,
-                            registriert=stand, registrierung=token)
+                            registriert=stand, registrierung=token, rueckmeldung=rueckmeldung)
 
 
 @router.get("/geraete", response_model=list[PosConnectorGeraet], dependencies=[Depends(angemeldet)])
@@ -128,9 +129,12 @@ def geraet_loeschen(kennung: str, db: Session = Depends(get_db)):
 
 @router.patch("/registrierung/{registrierung_id}", response_model=PosConnectorGeraet, dependencies=VERWALTEN)
 def registrierung_aendern(registrierung_id: int, daten: PosRegistrierungAendern, db: Session = Depends(get_db)):
-    """Sperrt bzw. entsperrt einen registrierten POS-Connector, das Token bleibt beim Leser."""
+    """
+    Sperrt bzw. entsperrt einen registrierten POS-Connector (das Token bleibt beim Leser) oder stellt ein, was nach
+    dem Eingeben in der Fremdkasse mit dem Vorgang passiert. Das gilt sofort, der Leser zeigt es nach seiner nächsten Meldung.
+    """
     try:
-        return registrierung.aendern(db, registrierung_id, daten.aktiv)
+        return registrierung.aendern(db, registrierung_id, daten.aktiv, daten.rueckmeldung)
     except registrierung.RegistrierungFehler as fehler:
         raise HTTPException(status_code=fehler.status, detail=str(fehler))
 

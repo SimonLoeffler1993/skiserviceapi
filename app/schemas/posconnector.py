@@ -6,7 +6,7 @@ der „Tipper“ gibt sie dort wie ein Handscanner ein.
 from datetime import datetime
 from typing import Annotated, Literal, Optional
 
-from pydantic import BaseModel, BeforeValidator, Field, StringConstraints
+from pydantic import BaseModel, BeforeValidator, Field, StringConstraints, model_validator
 
 
 def _artikelnummer(wert):
@@ -58,6 +58,7 @@ class PosAufloesung(BaseModel):
 class PosUebergabe(BaseModel):
     art: Literal["service", "verleih"]
     vorgang_id: int
+    # Gilt nur, solange für den Connector in der Datenbank nichts steht (siehe models/posconnector.py)
     rueckmeldung: Rueckmeldung = "verlauf"
     # Positionen ohne Artikelnummer, die der Leser übersprungen hat (für den Verlaufstext)
     uebersprungen: list[Annotated[str, StringConstraints(max_length=200)]] = Field(default_factory=list, max_length=50)
@@ -80,6 +81,10 @@ class PosConnectorMeldung(BaseModel):
     update_faehig: bool = False
     update_status: Optional[str] = Field(default=None, max_length=20)
     update_fehler: Optional[str] = Field(default=None, max_length=200)
+    # Im Leser eingestellter Vermerk nach dem Eingeben (ältere Firmware schickt ihn hier nicht)
+    rueckmeldung: Optional[Rueckmeldung] = None
+    # In der Web-Oberfläche des Lesers geändert und noch nicht übernommen: dann gilt der Wert des Lesers
+    rueckmeldung_geaendert: bool = False
 
 
 # ja = registriert und vom Leser bestätigt, uebertragung = registriert, Token noch nicht beim Leser
@@ -112,7 +117,17 @@ class PosMeldenAntwort(BaseModel):
     registriert: Literal["ja", "gesperrt", "nein"] = "nein"
     # Einmalig nach der Registrierung im Center: das Token, das der Leser ab jetzt mitschickt
     registrierung: Optional[str] = None
+    # Nur bei registriert = "ja": der gültige Vermerk nach dem Eingeben, der Leser übernimmt ihn
+    rueckmeldung: Optional[Rueckmeldung] = None
 
 
 class PosRegistrierungAendern(BaseModel):
-    aktiv: bool
+    """Nur die angegebenen Felder werden geändert."""
+    aktiv: Optional[bool] = None
+    rueckmeldung: Optional[Rueckmeldung] = None
+
+    @model_validator(mode="after")
+    def _etwas_angegeben(self):
+        if self.aktiv is None and self.rueckmeldung is None:
+            raise ValueError("aktiv oder rueckmeldung angeben")
+        return self

@@ -54,6 +54,7 @@ ARTEN = {
     "posconnector_gesperrt": "POS-Connector gesperrt",
     "posconnector_entsperrt": "POS-Connector entsperrt",
     "posconnector_entfernt": "POS-Connector entfernt",
+    "posconnector_vermerk": "POS-Connector: Vermerk nach dem Scannen geändert",
     "geraet_angemeldet": "Gerät angemeldet",
     "geraet_abgemeldet": "Gerät abgemeldet",
     "anmeldung": "Angemeldet",

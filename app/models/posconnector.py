@@ -27,3 +27,6 @@ class PosConnector(Base):
         Integer, ForeignKey("benutzer.ID", ondelete="SET NULL", name="fk_posconnector_benutzer"), nullable=True)
     # Erste Meldung mit dem Token: der Leser hat es sicher gespeichert
     Bestaetigt_Am: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Was nach dem Eingeben in der Fremdkasse passiert: keine | verlauf | abgeholt | bezahlt_abgeholt, im Center und
+    # im Leser änderbar. NULL = noch nicht abgeglichen, dann gilt der Wert, den der Leser mitschickt
+    Rueckmeldung: Mapped[str | None] = mapped_column(String(20), nullable=True)
