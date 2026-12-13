@@ -182,7 +182,7 @@ DEFINITIONEN: list[EinstellungDefinition] = [
                                        "Erst einschalten, wenn alle Geräte angemeldet sind und Terminal und Scanner einen Geräteschlüssel haben."),
     EinstellungDefinition("GERAETESCHLUESSEL_ERZWINGEN", "anmeldung", "Geräteschlüssel erzwingen", typ="bool", standard=False,
                           beschreibung="Aus: Hardware-Scanner und Kundenterminal funktionieren auch ohne Geräteschlüssel. "
-                                       "Erst einschalten, wenn unter Verwalten → Hardware-Scanner kein Scanner mehr „ohne Schlüssel“ steht."),
+                                       "Erst einschalten, wenn unter Verwalten → Hardware-Geräte kein Scanner mehr „ohne Schlüssel“ steht."),
     EinstellungDefinition("BEDIENER_TIMEOUT_MINUTEN", "anmeldung", "Bediener abmelden nach Minuten ohne Aktivität", typ="zahl", standard=10,
                           beschreibung="Danach erscheint wieder die Bedienerauswahl. 0 = nie. Pro Gerät unter Verwalten → Geräte änderbar."),
     EinstellungDefinition("GERAETESITZUNG_TAGE", "anmeldung", "Gerät bleibt angemeldet (Tage)", typ="zahl", standard=180,
