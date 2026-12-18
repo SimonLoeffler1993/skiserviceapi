@@ -1,13 +1,9 @@
 """
 Auswertung der Scans vom Hardware-Skiscanner.
-Die Art des Etiketts steht in der URL im QR-Code:
-- Service: <HOST>/skiservice/anzeigen/<auftrag>?ski=<ski>
-- Verleih: <HOST>/saisonverleih/anzeigen/<verleih>?material=<material>
+Die Art des Etiketts steht im Code (URL im QR-Code oder Kurzcode im Barcode), siehe services/etikettcode.py.
 """
 import logging
-from dataclasses import dataclass
-from typing import Literal, Optional
-from urllib.parse import parse_qs, urlparse
+from typing import Literal
 
 from sqlalchemy.orm import Session
 
@@ -17,36 +13,10 @@ from app.models.skiservice import Ski
 from app.schemas.scanner import ScanAntwort, ScannerRead, ScannerWebSocketMessage, TriggerStatus
 from app.schemas.skiservice import AuftragSchema
 from app.services import einstellungen
+from app.services.etikettcode import Etikett, etikett_lesen
 from app.utils.skiscannerguimanager import scanner_gui_manager
 
 logger = logging.getLogger(__name__)
-
-
-@dataclass
-class Etikett:
-    art: Literal["service", "verleih"]
-    # Auftrag bzw. Verleih
-    id: int
-    # Ski bzw. Materialzeile, fehlt bei alten Etiketten
-    position_id: Optional[int]
-
-
-def _zahl(wert: Optional[str]) -> Optional[int]:
-    return int(wert) if wert and wert.isdigit() else None
-
-
-def etikett_lesen(code: str) -> Optional[Etikett]:
-    """Erkennt Service- und Verleih-Etiketten am Pfad der URL, der Host spielt keine Rolle."""
-    url = urlparse(code.strip())
-    teile = [teil for teil in url.path.split("/") if teil]
-    if len(teile) < 3 or teile[-2] != "anzeigen" or _zahl(teile[-1]) is None:
-        return None
-    query = parse_qs(url.query)
-    if teile[-3] == "skiservice":
-        return Etikett("service", int(teile[-1]), _zahl(query.get("ski", [None])[0]))
-    if teile[-3] == "saisonverleih":
-        return Etikett("verleih", int(teile[-1]), _zahl(query.get("material", [None])[0]))
-    return None
 
 
 def _countdown(aktion: Literal["fertig", "bindung"]) -> int:

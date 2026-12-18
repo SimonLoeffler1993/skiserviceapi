@@ -30,7 +30,7 @@ from app.schemas.posconnector import PosAufloesung, PosPosition, PosUebergabe
 from app.services import einstellungen, ereignisse, posconnectorregistrierung
 from app.services.bezahlstatus import auftrag_bezahlt_anwenden, verleih_bezahlt_anwenden
 from app.services.quittung import material_bezeichnung
-from app.services.scanner import etikett_lesen
+from app.services.etikettcode import etikett_lesen
 from app.utils.posconnectorauftraege import AuftragLaeuft, SendeAuftrag, posconnector_auftraege
 
 logger = logging.getLogger(__name__)
@@ -145,7 +145,8 @@ def aufloesen(db: Session, code: str) -> PosAufloesung:
     return ergebnis
 
 
-# Wie auf den Etiketten (etikett_lesen), der Host spielt keine Rolle
+# Wie auf den QR-Etiketten (etikett_lesen), der Host spielt keine Rolle.
+# Bewusst nicht der Kurzcode: ältere Leser-Firmware erkennt nur die URL
 CODE_PFAD = {"service": "/skiservice/anzeigen/{id}", "verleih": "/saisonverleih/anzeigen/{id}"}
 
 

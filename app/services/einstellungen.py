@@ -103,6 +103,11 @@ DEFINITIONEN: list[EinstellungDefinition] = [
     EinstellungDefinition("LABEL_DATUMSFORMAT", "drucker", "Datum auf dem Etikett", typ="auswahl",
                           standard="datum", optionen=ETIKETT_DATUM_OPTIONEN,
                           beschreibung="Format des „Fertig bis“-Datums auf dem Skiservice-Etikett."),
+    EinstellungDefinition("LABEL_CODE", "drucker", "Code auf dem Etikett", typ="auswahl", standard="qr",
+                          optionen=["qr", "barcode"],
+                          beschreibung="Barcode (Code 128) für Handscanner, die keine QR-Codes lesen. "
+                                       "Skiservice- und Verleih-Etiketten werden in beiden Formaten erkannt, "
+                                       "alte Etiketten bleiben gültig."),
     EinstellungDefinition("PRINTSAISONVERLEIHCREATION", "drucker", "Etiketten beim Anlegen eines Verleihs drucken",
                           typ="bool", standard=False),
 
