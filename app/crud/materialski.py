@@ -30,6 +30,14 @@ def get_eigen_ski(db: Session, eigen_ski_nr: str, mit_ausgemustert: bool = True)
     return verwendung.setze_im_verleih(skis, _benutzte_skinr(db), lambda ski: ski.SkiNr)
 
 
+def get_eigen_ski_nach_nummer(db: Session, nummer: str):
+    """Ski mit genau dieser Ski-Nr., Groß-/Kleinschreibung zählt nicht."""
+    nummer = (nummer or "").strip()
+    if not nummer:
+        return None
+    return db.query(EigenSki).filter(func.lower(EigenSki.SkiNr) == nummer.lower()).first()
+
+
 def get_eigen_ski_by_id(db: Session, ski_id: int):
     return db.get(EigenSki, ski_id)
 

@@ -1,5 +1,5 @@
 from datetime import date
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -78,3 +78,12 @@ class SchuhDetails(BaseModel):
     Verleihe: list[MaterialVerleihPosition]
     Summen: ErloesSummen
     AnteilSkiProzent: int
+
+
+class MaterialTreffer(BaseModel):
+    """Ski bzw. Schuh zu einer gescannten oder eingegebenen Nummer (USB-Scanner im Center)."""
+    art: Literal["ski", "schuh"]
+    id: int
+    nummer: str
+    bezeichnung: str
+    ausgemustert: bool = False
