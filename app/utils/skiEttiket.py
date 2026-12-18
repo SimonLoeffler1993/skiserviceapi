@@ -9,6 +9,7 @@ from brother_ql.labels import ALL_LABELS
 import logging
 
 import qrcode
+from barcode import Code128
 
 from app.services import einstellungen
 
@@ -134,6 +135,36 @@ def formatiere_etikett_datum(datum: str, format: str | None) -> str:
         "wochentag": wochentag,
     }.get(format or "", mit_jahr)
 
+def qr_bild(daten: str, groesse: int, fehlerkorrektur=qrcode.constants.ERROR_CORRECT_M, box_size: int = 4, rand: int = 1) -> Image.Image:
+    qr = qrcode.QRCode(version=1, error_correction=fehlerkorrektur, box_size=box_size, border=rand)
+    qr.add_data(daten)
+    qr.make(fit=True)
+    return qr.make_image(fill_color="black", back_color="white").convert("RGB").resize((groesse, groesse))
+
+# Ruhezone links und rechts vom Barcode in Modulen (Code 128 verlangt mindestens 10)
+BARCODE_RUHEZONE = 10
+# Breitestes Modul in Pixeln (300 dpi), kurze Codes werden sonst unnötig breit
+BARCODE_MODUL_MAX = 4
+
+def barcode_bild(daten: str, max_breite: int, hoehe: int) -> Image.Image:
+    """
+    Code 128 als Bild. Jedes Modul ist eine ganze Zahl Pixel breit (so breit wie möglich),
+    damit der Drucker scharfe Striche ohne Rundungsfehler druckt.
+    """
+    module = Code128(daten).build()[0]
+    gesamt = len(module) + 2 * BARCODE_RUHEZONE
+    modul = min(max_breite // gesamt, BARCODE_MODUL_MAX)
+    if modul < 2:
+        logger.warning("Barcode %s ist für das Etikett sehr lang, er lässt sich evtl. schlecht scannen.", daten)
+        modul = max(1, modul)
+    img = Image.new("RGB", (gesamt * modul, hoehe), "white")
+    draw = ImageDraw.Draw(img)
+    for i, bit in enumerate(module):
+        if bit == "1":
+            x = (BARCODE_RUHEZONE + i) * modul
+            draw.rectangle([(x, 0), (x + modul - 1, hoehe - 1)], fill="black")
+    return img
+
 # Bekannte Medientypen von brother_ql, z.B. "62" oder "62red"
 ALLE_LABELS = {label.identifier for label in ALL_LABELS}
 
@@ -147,6 +178,8 @@ class SkiEttiket:
         # Rot/Schwarz-Rolle (z.B. DK-22251): Medientyp "62red", gedruckt wird weiterhin schwarz
         self.rot = einstellungen.hole("LABELFARBE") == "rotschwarz"
         self.datumsformat = einstellungen.hole("LABEL_DATUMSFORMAT")
+        # "qr" oder "barcode" (Code 128), siehe services/etikettcode.py
+        self.barcode = einstellungen.hole("LABEL_CODE") == "barcode"
         if self.rot:
             self.labelSize = f"{self.labelSize}red"
             if self.labelSize not in ALLE_LABELS:
@@ -194,6 +227,11 @@ class SkiEttiket:
 
     def SchuhEttiket(self, hersteller: str, modell: str, groesse: str, qrdata: str):
         labelpxhoehe, labelpxbreite = labelmm2px(20, 62)
+        # Barcode kommt unter den Text über die ganze Breite, das Etikett wird dafür länger
+        textende = labelpxhoehe
+        barcode_hoehe = 110
+        if self.barcode:
+            labelpxhoehe += barcode_hoehe + 12
         img = Image.new("RGB", (labelpxbreite, labelpxhoehe), "white")
         draw = ImageDraw.Draw(img)
 
@@ -228,33 +266,28 @@ class SkiEttiket:
         textposition = ((labelpxbreite - textbreite) // 2, neuehoehe)
         draw.text(textposition, txt, fill="black", font=font28)
 
-        # QR-Code erstellen
-        qr = qrcode.QRCode(
-            version=1,
-            error_correction=qrcode.constants.ERROR_CORRECT_H,
-            box_size=5,
-            border=2,
-        )
-        qr.add_data(qrdata)
-        qr.make(fit=True)
-        
-        qrgroesse = labelpxhoehe - 8
+        if self.barcode:
+            # Barcode mit der Schuh-Nr. unten über die ganze Breite, die Nr. steht rechts oben
+            bild = barcode_bild(qrdata, labelpxbreite, barcode_hoehe)
+            img.paste(bild, ((labelpxbreite - bild.size[0]) // 2, textende + 6))
+            nummer = "#: " + qrdata
+            draw.text((labelpxbreite - draw.textlength(nummer, font=font7_bold) - 8, 0), nummer, fill="black", font=font7_bold)
+        else:
+            # QR-Code rechts
+            qrgroesse = labelpxhoehe - 8
+            qrimg = qr_bild(qrdata, qrgroesse, qrcode.constants.ERROR_CORRECT_H, box_size=5, rand=2)
+            img.paste(qrimg, (labelpxbreite - qrimg.size[0], 12))
 
-        qrimg = qr.make_image(fill_color="black", back_color="white")
-        qrimg = qrimg.resize((qrgroesse, qrgroesse))
-
-        img.paste(qrimg, (labelpxbreite - qrimg.size[0], 12))
-
-        # ID Beschriften
-        textposition = (labelpxbreite - qrgroesse + 8,0)
-        draw.text(textposition, "#: " + qrdata, fill="black", font=font7_bold)
+            # ID Beschriften
+            textposition = (labelpxbreite - qrgroesse + 8,0)
+            draw.text(textposition, "#: " + qrdata, fill="black", font=font7_bold)
 
         # Label erstellen
         self._erstellen(img)
 
         return True
     
-    def skiAuftragEttiket(self, name: str, skiName: str, url: str, service: str, bindung: bool, fertig_datum: str | None = None, bindung_text: str | None = None):
+    def skiAuftragEttiket(self, name: str, skiName: str, code: str, service: str, bindung: bool, fertig_datum: str | None = None, bindung_text: str | None = None):
         ettiket_laenge = 57
 
         if bindung:
@@ -265,6 +298,10 @@ class SkiEttiket:
 
         if fertig_datum:
             ettiket_laenge +=4
+
+        if self.barcode:
+            # Der Barcode ist rund 20 mm niedriger als der QR-Code
+            ettiket_laenge -= 20
         logger.info("Auftrag Ettiket wird erstellt")
 
         labelpxhoehe, labelpxbreite = labelmm2px(ettiket_laenge, 62)
@@ -288,25 +325,16 @@ class SkiEttiket:
             zeilenabstand = sum(schrift.getmetrics())
             return [(z, schrift, 0, zeilenabstand) for z in zeilen[:-1]] + [(zeilen[-1], schrift, abstand, None)]
 
-        # QR-Code (zentriert)
-        qr_groesse = round(labelpxbreite * 0.60)
-        qr = qrcode.QRCode(
-            version=1,
-            error_correction=qrcode.constants.ERROR_CORRECT_M,
-            box_size=4,
-            border=1,
-        )
-        qr.add_data(url)
-        qr.make(fit=True)
-        qrimg = qr.make_image(fill_color="black", back_color="white")
-        qrimg = qrimg.resize((qr_groesse, qr_groesse))
-
-        # Blöcke von oben nach unten: (Text oder QR-Bild, Schrift, Abstand danach, feste Höhe)
+        # Blöcke von oben nach unten: (Text oder Bild, Schrift, Abstand danach, feste Höhe)
         # Ohne feste Höhe zählt die gemessene Höhe des Textes.
-        bloecke: list[tuple] = [
-            (name, font_name, 10, None),
-            (qrimg, None, 6, None),
-        ]
+        bloecke: list[tuple] = [(name, font_name, 16 if self.barcode else 10, None)]
+        if self.barcode:
+            # Barcode über die ganze Breite innerhalb des Rahmens, darunter der Code als Klartext
+            bloecke.append((barcode_bild(code, labelpxbreite - 2 * (RAND + RAHMEN), 130), None, 4, None))
+            bloecke.append((code, lade_schrift(26), 10, None))
+        else:
+            # QR-Code (zentriert)
+            bloecke.append((qr_bild(code, round(labelpxbreite * 0.60)), None, 6, None))
         # Ski-Name kann mit langem Saisonnamen/Kürzel länger werden, deshalb auch umbrechen
         bloecke += mehrzeilig(skiName, font_label, 11)
         bloecke += mehrzeilig(service, font_label, 12)
@@ -372,16 +400,24 @@ class SkiEttiket:
         return True
 
 
-    def verleihEttiket(self, name: str, teil: str, info: str, url: str, bindung_text: str | None = None):
+    def verleihEttiket(self, name: str, teil: str, info: str, code: str, bindung_text: str | None = None):
         """
         Kleines Etikett für einen Leihski oder Leihschuh, quer: QR-Code links, Text rechts.
+        Mit Barcode: Text oben über die ganze Breite, Barcode darunter.
         Darunter optional die Bindungsdaten über die ganze Breite.
         """
         _, labelpxbreite = labelmm2px(0, 62)
         RAND = 10
         ABSTAND = 8
-        qr_groesse = 190
-        text_x = RAND + qr_groesse + 16
+        if self.barcode:
+            # Text oben, darunter Barcode und Klartext; qr_groesse ist hier die Höhe des Barcode-Bereichs
+            barcode_hoehe = 110
+            klartext_schrift = lade_schrift(22)
+            qr_groesse = 0
+            text_x = RAND
+        else:
+            qr_groesse = 190
+            text_x = RAND + qr_groesse + 16
         text_breite = labelpxbreite - text_x - RAND
 
         # Hilfsbild nur zum Messen, die Höhe steht erst danach fest
@@ -394,6 +430,10 @@ class SkiEttiket:
         zeilen = [(kuerze_text(messen, text, text_breite, schrift), schrift) for text, schrift in zeilen]
         hoehen = [messen.textbbox((0, 0), text, font=schrift)[3] for text, schrift in zeilen]
         oben = max(qr_groesse, sum(hoehen) + ABSTAND * (len(zeilen) - 1))
+        barcode_bereich = 0
+        if self.barcode:
+            klartext_hoehe = messen.textbbox((0, 0), code, font=klartext_schrift)[3]
+            barcode_bereich = ABSTAND * 2 + barcode_hoehe + 2 + klartext_hoehe
 
         bindung_schrift = None
         bindung_hoehe = 0
@@ -402,18 +442,22 @@ class SkiEttiket:
             bindung_text = kuerze_text(messen, bindung_text, labelpxbreite - 2 * RAND, bindung_schrift)
             bindung_hoehe = messen.textbbox((0, 0), bindung_text, font=bindung_schrift)[3] + ABSTAND
 
-        labelpxhoehe = RAND * 2 + oben + bindung_hoehe
+        labelpxhoehe = RAND * 2 + oben + barcode_bereich + bindung_hoehe
         img = Image.new("RGB", (labelpxbreite, labelpxhoehe), "white")
         draw = ImageDraw.Draw(img)
 
-        # QR-Code zur Verleih-Ansicht
-        qr = qrcode.QRCode(version=1, error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=4, border=1)
-        qr.add_data(url)
-        qr.make(fit=True)
-        qrimg = qr.make_image(fill_color="black", back_color="white").resize((qr_groesse, qr_groesse))
-        img.paste(qrimg, (RAND, RAND))
+        if self.barcode:
+            # Barcode zur Materialzeile unter dem Text, darunter der Code als Klartext
+            bild = barcode_bild(code, labelpxbreite - 2 * RAND, barcode_hoehe)
+            barcode_y = RAND + oben + ABSTAND * 2
+            img.paste(bild, ((labelpxbreite - bild.size[0]) // 2, barcode_y))
+            breite = draw.textlength(code, font=klartext_schrift)
+            draw.text(((labelpxbreite - breite) // 2, barcode_y + barcode_hoehe + 2), code, fill="black", font=klartext_schrift)
+        else:
+            # QR-Code zur Verleih-Ansicht
+            img.paste(qr_bild(code, qr_groesse), (RAND, RAND))
 
-        # Textblock rechts, vertikal neben dem QR-Code zentriert
+        # Textblock rechts, vertikal neben dem QR-Code zentriert (mit Barcode: oben links)
         y = RAND + (oben - (sum(hoehen) + ABSTAND * (len(zeilen) - 1))) // 2
         for (text, schrift), hoehe in zip(zeilen, hoehen):
             draw.text((text_x, y), text, fill="black", font=schrift)
@@ -421,7 +465,7 @@ class SkiEttiket:
 
         if bindung_text and bindung_schrift:
             breite = draw.textlength(bindung_text, font=bindung_schrift)
-            draw.text(((labelpxbreite - breite) // 2, RAND + oben + ABSTAND), bindung_text, fill="black", font=bindung_schrift)
+            draw.text(((labelpxbreite - breite) // 2, RAND + oben + barcode_bereich + ABSTAND), bindung_text, fill="black", font=bindung_schrift)
 
         self._erstellen(img)
         return True

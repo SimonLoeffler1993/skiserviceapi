@@ -21,22 +21,34 @@ logger = logging.getLogger(__name__)
 LEXWARE_BEZAHLT = ("paid", "paidoff")
 
 
-def _auftrag_setzen(auftrag: Auftrag, bezahlt: bool, datum: date | None) -> bool:
+class FremdkasseMitQuittung(ValueError):
+    """Ein Vorgang auf einer Quittung wurde an der eigenen Kasse bezahlt, nicht in einer Fremdkasse."""
+
+
+def _auftrag_setzen(auftrag: Auftrag, bezahlt: bool, datum: date | None, fremdkasse: bool = False) -> bool:
+    """fremdkasse gilt nur zusammen mit bezahlt, "nicht bezahlt" löscht das Merkmal immer."""
     soll = "ja" if bezahlt else "nein"
     neues_datum = (auftrag.bezahlt_am or datum) if bezahlt else None
-    if auftrag.bezahlt == soll and auftrag.bezahlt_am == neues_datum:
+    soll_fremdkasse = bezahlt and fremdkasse
+    if auftrag.bezahlt == soll and auftrag.bezahlt_am == neues_datum \
+            and bool(auftrag.bezahlt_fremdkasse) == soll_fremdkasse:
         return False
     auftrag.bezahlt = soll
     auftrag.bezahlt_am = neues_datum
+    auftrag.bezahlt_fremdkasse = soll_fremdkasse
     return True
 
 
-def _verleih_setzen(verleih: SaisonVerleih, bezahlt: bool, datum: date | None) -> bool:
+def _verleih_setzen(verleih: SaisonVerleih, bezahlt: bool, datum: date | None, fremdkasse: bool = False) -> bool:
+    """fremdkasse gilt nur zusammen mit bezahlt, "nicht bezahlt" löscht das Merkmal immer."""
     neues_datum = (verleih.Bezahlt_Am or datum) if bezahlt else None
-    if bool(verleih.Bezahlt) == bezahlt and verleih.Bezahlt_Am == neues_datum:
+    soll_fremdkasse = bezahlt and fremdkasse
+    if bool(verleih.Bezahlt) == bezahlt and verleih.Bezahlt_Am == neues_datum \
+            and bool(verleih.Bezahlt_Fremdkasse) == soll_fremdkasse:
         return False
     verleih.Bezahlt = bezahlt
     verleih.Bezahlt_Am = neues_datum
+    verleih.Bezahlt_Fremdkasse = soll_fremdkasse
     return True
 
 
@@ -174,6 +186,7 @@ def aus_quittung_entfernen(
 
 def auftrag_bezahlt_setzen(
         db: Session, auftrag_id: int, bezahlt: bool, mit_quittung: bool, quittung_entfernen: bool = False,
+        fremdkasse: bool = False,
     ) -> Auftrag | None:
     """
     Setzt einen Auftrag von Hand auf (nicht) bezahlt, auf Wunsch mit seiner Quittung und deren Positionen.
@@ -184,6 +197,8 @@ def auftrag_bezahlt_setzen(
         return None
     heute = date.today()
     quittung = db.get(Quittung, auftrag.quittung_id) if auftrag.quittung_id else None
+    if bezahlt and fremdkasse and quittung is not None:
+        raise FremdkasseMitQuittung("Ein Vorgang mit Quittung kann nicht über eine Fremdkasse bezahlt sein.")
     if quittung_entfernen and not bezahlt:
         _auftrag_setzen(auftrag, False, heute)
         if quittung is not None:
@@ -193,10 +208,11 @@ def auftrag_bezahlt_setzen(
     else:
         if mit_quittung and quittung is not None:
             quittung_bezahlt_setzen(db, quittung, bezahlt, heute)
-        if _auftrag_setzen(auftrag, bezahlt, heute):
+        if _auftrag_setzen(auftrag, bezahlt, heute, fremdkasse):
             ereignisse.erfasse(db, "bezahlt" if bezahlt else "unbezahlt", auftrag_id=auftrag.id,
                                kunde_id=auftrag.kunden_id, quittung_id=auftrag.quittung_id,
-                               text="von Hand" + (" mit Quittung" if mit_quittung and quittung is not None else ""))
+                               text="von Hand" + (" mit Quittung" if mit_quittung and quittung is not None else "")
+                               + (", Fremdkasse" if bezahlt and fremdkasse else ""))
     db.commit()
     logger.info("Auftrag %s von Hand auf %s gesetzt", auftrag_id, "bezahlt" if bezahlt else "nicht bezahlt")
     return auftrag
@@ -204,6 +220,7 @@ def auftrag_bezahlt_setzen(
 
 def verleih_bezahlt_setzen(
         db: Session, verleih_id: int, bezahlt: bool, mit_quittung: bool, quittung_entfernen: bool = False,
+        fremdkasse: bool = False,
     ) -> SaisonVerleih | None:
     """
     Setzt einen Verleih von Hand auf (nicht) bezahlt, auf Wunsch mit seiner Quittung und deren Positionen.
@@ -214,6 +231,8 @@ def verleih_bezahlt_setzen(
         return None
     heute = date.today()
     quittung = db.get(Quittung, verleih.QuittungID) if verleih.QuittungID else None
+    if bezahlt and fremdkasse and quittung is not None:
+        raise FremdkasseMitQuittung("Ein Vorgang mit Quittung kann nicht über eine Fremdkasse bezahlt sein.")
     if quittung_entfernen and not bezahlt:
         _verleih_setzen(verleih, False, heute)
         if quittung is not None:
@@ -223,10 +242,11 @@ def verleih_bezahlt_setzen(
     else:
         if mit_quittung and quittung is not None:
             quittung_bezahlt_setzen(db, quittung, bezahlt, heute)
-        if _verleih_setzen(verleih, bezahlt, heute):
+        if _verleih_setzen(verleih, bezahlt, heute, fremdkasse):
             ereignisse.erfasse(db, "bezahlt" if bezahlt else "unbezahlt", verleih_id=verleih.ID,
                                kunde_id=verleih.Kunde_ID, quittung_id=verleih.QuittungID,
-                               text="von Hand" + (" mit Quittung" if mit_quittung and quittung is not None else ""))
+                               text="von Hand" + (" mit Quittung" if mit_quittung and quittung is not None else "")
+                               + (", Fremdkasse" if bezahlt and fremdkasse else ""))
     db.commit()
     logger.info("Verleih %s von Hand auf %s gesetzt", verleih_id, "bezahlt" if bezahlt else "nicht bezahlt")
     return verleih

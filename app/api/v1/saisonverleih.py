@@ -9,7 +9,7 @@ from app.crud import saisonverleih as crud_saisonverleih
 from app.schemas.saisonverleih import VerleihBelegung, SaisonVerleihPreisBase, SaisonVerleihPreisRead, SaisonVerleihPreisUpdate, SaisonVerleihPreiseListe, SaisonVerleihRead, SaisonVerleihMitMail, SaisonVerleihCreate, VerleihAnlegenErgebnis, SaisonVerleihUpdate, SaisonVerleihMaterialBase, SaisonVerleihMaterialUpdate, VerleihStatusAenderung, BindungGeprueftAnfrage, VerleihBenachrichtigtAenderung, VerleihBenachrichtigenAnfrage
 from app.utils import skipdf
 from app.utils.mail import sendeVerleihMail
-from app.services.bezahlstatus import verleih_bezahlt_setzen
+from app.services.bezahlstatus import FremdkasseMitQuittung, verleih_bezahlt_setzen
 from app.services.verleih_benachrichtigung import abhol_mail_mit_status, abhol_mail_nach_wechsel as _abhol_mail_nach_wechsel, status_vor_aenderung as _status
 from app.schemas.quittung import BezahltSetzen
 from app.schemas.scanner import ScannerWebSocketMessage
@@ -68,7 +68,7 @@ async def list_saisonverleih(
         sortierung: Literal["neueste", "aelteste"] = Query(default="aelteste", description="Zuletzt oder zuerst erfasste oben"),
         suche: Optional[str] = Query(default=None, max_length=100, description="Teil von Vor- und/oder Nachname des Kunden"),
         status: Optional[Literal["vorbereitung", "vorbereitet", "unterwegs", "zurueck"]] = Query(default=None, description="Nur Verleihe mit diesem Status"),
-        bezahlt: Optional[Literal["ja", "nein"]] = Query(default=None, description="Nur bezahlte bzw. offene Verleihe"),
+        bezahlt: Optional[Literal["ja", "nein", "fremdkasse"]] = Query(default=None, description="Nur bezahlte, offene bzw. über eine Fremdkasse bezahlte Verleihe"),
         benachrichtigt: Optional[Literal["nein", "abholung", "rueckgabe"]] = Query(default=None, description="Nur Verleihe mit dieser Benachrichtigung"),
         db: Session = Depends(get_db)
     ):
@@ -149,11 +149,17 @@ def setze_verleih_bezahlt(saisonverleih_id: int, daten: BezahltSetzen, db: Sessi
     """
     Setzt den Verleih von Hand auf bezahlt oder nicht bezahlt.
     Mit mit_quittung werden die Quittung und alle Positionen darauf ebenfalls geändert.
+    Mit fremdkasse (nur ohne Quittung) gilt er als in einer Fremdkasse bezahlt.
     Mit quittung_entfernen wird bei "nicht bezahlt" nur dieser Verleih von der Quittung genommen.
     """
     if daten.quittung_entfernen:
         pruefe_recht("quittungen.verwalten")
-    if verleih_bezahlt_setzen(db, saisonverleih_id, daten.bezahlt, daten.mit_quittung, daten.quittung_entfernen) is None:
+    try:
+        ergebnis = verleih_bezahlt_setzen(db, saisonverleih_id, daten.bezahlt, daten.mit_quittung, daten.quittung_entfernen,
+                                daten.fremdkasse)
+    except FremdkasseMitQuittung as fehler:
+        raise HTTPException(status_code=422, detail=str(fehler))
+    if ergebnis is None:
         raise HTTPException(status_code=404, detail="Saisonverleih not found")
     return crud_saisonverleih.get_saisonverleih(db, saisonverleih_id)
 

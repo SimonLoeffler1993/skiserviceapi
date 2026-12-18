@@ -277,6 +277,7 @@ class KasseService:
                 # Markiere den Auftrag als bezahlt und aktualisiere die Quittung_ID
                 auftrag.bezahlt = "ja"
                 auftrag.bezahlt_am = date.today()
+                auftrag.bezahlt_fremdkasse = False
                 auftrag.quittung_id = quittung.ID
                 if zuBezahlen.abgeholt:
                     auftrag_abgeholt_anwenden(auftrag, True)
@@ -298,6 +299,7 @@ class KasseService:
                 # Markiere den Verleih als bezahlt und aktualisiere die Quittung_ID
                 verleih.Bezahlt = True
                 verleih.Bezahlt_Am = date.today()
+                verleih.Bezahlt_Fremdkasse = False
                 verleih.QuittungID = quittung.ID
                 # Schon abgeholte oder zurückgegebene Verleihe behalten ihren Status
                 abholen = zuBezahlen.abgeholt and verleih.Status in ("vorbereitung", "vorbereitet")

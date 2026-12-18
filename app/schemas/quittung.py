@@ -75,6 +75,8 @@ class BezahltSetzen(BaseModel):
     # Nur bei "nicht bezahlt": nur diesen Auftrag oder Verleih von der Quittung nehmen.
     # Die übrigen Positionen bleiben bezahlt, eine dadurch leere Quittung wird storniert
     quittung_entfernen: bool = False
+    # Nur bei "bezahlt" und ohne Quittung: in einer Fremdkasse bezahlt
+    fremdkasse: bool = False
 
 class QuittungNurExtern(BaseModel):
     # Genau eines von beiden: Saisonverleih oder Skiservice-Auftrag

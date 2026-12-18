@@ -21,5 +21,6 @@ class VerleihEttiketEintrag(BaseModel):
 class VerleihEtikett(VerleihEttiketEintrag):
     """Etikett zum Drucken: zusätzlich der Inhalt, der nur aufs Etikett kommt (nicht in der Liste fürs Center)."""
     Info: str
-    Url: str
+    # QR-Code (URL) oder Barcode (Kurzcode), siehe services/etikettcode.py
+    Code: str
     Bindung: str | None = None

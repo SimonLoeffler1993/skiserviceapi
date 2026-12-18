@@ -30,7 +30,7 @@ from app.schemas.posconnector import PosAufloesung, PosPosition, PosUebergabe
 from app.services import einstellungen, ereignisse, posconnectorregistrierung
 from app.services.bezahlstatus import auftrag_bezahlt_anwenden, verleih_bezahlt_anwenden
 from app.services.quittung import material_bezeichnung
-from app.services.scanner import etikett_lesen
+from app.services.etikettcode import etikett_lesen
 from app.utils.posconnectorauftraege import AuftragLaeuft, SendeAuftrag, posconnector_auftraege
 
 logger = logging.getLogger(__name__)
@@ -145,7 +145,8 @@ def aufloesen(db: Session, code: str) -> PosAufloesung:
     return ergebnis
 
 
-# Wie auf den Etiketten (etikett_lesen), der Host spielt keine Rolle
+# Wie auf den QR-Etiketten (etikett_lesen), der Host spielt keine Rolle.
+# Bewusst nicht der Kurzcode: ältere Leser-Firmware erkennt nur die URL
 CODE_PFAD = {"service": "/skiservice/anzeigen/{id}", "verleih": "/saisonverleih/anzeigen/{id}"}
 
 
@@ -217,7 +218,7 @@ def uebergeben(db: Session, daten: PosUebergabe, connector: str = "", rueckmeldu
         if service is None:
             raise VorgangNichtGefunden(f"Auftrag {daten.vorgang_id} nicht gefunden")
         bezug = {"auftrag_id": service.id, "kunde_id": service.kunden_id, **absender}
-        if bezahlen and auftrag_bezahlt_anwenden(service, True, heute):
+        if bezahlen and auftrag_bezahlt_anwenden(service, True, heute, fremdkasse=True):
             ereignisse.erfasse(db, "bezahlt", text="Fremdkasse", **bezug)
             schritte.append("bezahlt")
         if abholen and service.wie != "2":
@@ -229,7 +230,7 @@ def uebergeben(db: Session, daten: PosUebergabe, connector: str = "", rueckmeldu
         if verleih is None:
             raise VorgangNichtGefunden(f"Verleih {daten.vorgang_id} nicht gefunden")
         bezug = {"verleih_id": verleih.ID, "kunde_id": verleih.Kunde_ID, **absender}
-        if bezahlen and verleih_bezahlt_anwenden(verleih, True, heute):
+        if bezahlen and verleih_bezahlt_anwenden(verleih, True, heute, fremdkasse=True):
             ereignisse.erfasse(db, "bezahlt", text="Fremdkasse", **bezug)
             schritte.append("bezahlt")
         # Wie an der Kasse: schon abgeholte oder zurückgegebene Verleihe behalten ihren Status

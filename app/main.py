@@ -8,7 +8,7 @@ import logging
 from contextlib import asynccontextmanager
 
 from app.api.v1 import kunden, orte, event, saisonverleih, ettiket, saison, quittungen
-from app.api.v1.material import ski, schuh, stock
+from app.api.v1.material import nummer, ski, schuh, stock
 from app.api.v1.scanner import skiscanner
 from app.api.v1 import skiservice
 from app.api.v1 import kasse
@@ -125,6 +125,7 @@ app.include_router(saisonverleih.router, prefix=appPrefix, dependencies=schreibe
 app.include_router(ski.router, prefix=appPrefix, dependencies=schreiben("material.bearbeiten"))
 app.include_router(schuh.router, prefix=appPrefix, dependencies=schreiben("material.bearbeiten"))
 app.include_router(stock.router, prefix=appPrefix, dependencies=schreiben("material.bearbeiten"))
+app.include_router(nummer.router, prefix=appPrefix, dependencies=schreiben("material.bearbeiten"))
 app.include_router(ettiket.router, prefix=appPrefix, dependencies=ANGEMELDET)
 app.include_router(saison.router, prefix=appPrefix)
 app.include_router(quittungen.router, prefix=appPrefix, dependencies=[Depends(angemeldet_ausser(("/pdf",)))])

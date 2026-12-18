@@ -2,7 +2,8 @@ import logging
 
 from app.models.saisonverleih import SaisonVerleih
 from app.schemas.ettiketenprint import VerleihEtikett
-from app.services.skiserviceauftrag import appHost, bindungsdaten_zeile, kunden_name
+from app.services import etikettcode
+from app.services.skiserviceauftrag import bindungsdaten_zeile, kunden_name
 from app.utils.skiEttiket import SkiEttiket
 
 logger = logging.getLogger(__name__)
@@ -43,8 +44,8 @@ def etiketten_liste(verleih: SaisonVerleih) -> list[VerleihEtikett]:
     nummern = material_nummern(verleih)
     liste = []
     for material in verleih.Material:
-        # QR-Code führt zur Materialzeile, die in der Ansicht hervorgehoben wird
-        url = f"{appHost()}/saisonverleih/anzeigen/{verleih.ID}?material={material.ID}"
+        # QR-Code führt zur Materialzeile, die in der Ansicht hervorgehoben wird, Barcode enthält dasselbe kurz
+        code = etikettcode.verleih_code(verleih.ID, material.ID)
         fahrer = (material.SkiFahrerName or "").strip() or None
         name = kunde or verleih.Name
         nr = nummern[material.ID]
@@ -59,7 +60,7 @@ def etiketten_liste(verleih: SaisonVerleih) -> list[VerleihEtikett]:
                 Bezeichnung=bezeichnung,
                 Teil=f"SKI {kennung}",
                 Info=info,
-                Url=url,
+                Code=code,
                 Bindung=bindungsdaten_zeile(material.bindungsdaten),
             ))
         if material.Schuh:
@@ -73,7 +74,7 @@ def etiketten_liste(verleih: SaisonVerleih) -> list[VerleihEtikett]:
                 Bezeichnung=bezeichnung,
                 Teil=f"SCHUH {kennung}" + (f" · {groesse}" if groesse else ""),
                 Info=info,
-                Url=url,
+                Code=code,
                 Bindung=f"Sohle {sohle}mm" if sohle else None,
             ))
         if not material.skinr and not material.Schuh:
@@ -84,7 +85,7 @@ def etiketten_liste(verleih: SaisonVerleih) -> list[VerleihEtikett]:
                 Bezeichnung=bezeichnung,
                 Teil=f"STOCK {kennung}" if material.Stock else kennung,
                 Info=info,
-                Url=url,
+                Code=code,
                 Bindung=bindungsdaten_zeile(material.bindungsdaten),
             ))
     return liste
@@ -104,7 +105,7 @@ def verleih_ettiketten_drucken(verleih: SaisonVerleih, schluessel: list[str] | N
 
     drucker = SkiEttiket()
     for eintrag in liste:
-        drucker.verleihEttiket(eintrag.Name, eintrag.Teil, eintrag.Info, eintrag.Url, eintrag.Bindung)
+        drucker.verleihEttiket(eintrag.Name, eintrag.Teil, eintrag.Info, eintrag.Code, eintrag.Bindung)
     logger.info("%s Verleih-Etiketten für %s erstellt, jetzt kommt der Druck", len(liste), verleih.Name)
     if not drucker.drucken():
         raise EttiketFehler("Drucker nicht erreichbar, bitte die Etikettendrucker-Einstellungen prüfen.")
