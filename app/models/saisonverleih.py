@@ -1,5 +1,5 @@
 from __future__ import annotations
-from sqlalchemy import Integer, String, Double, Date, DateTime, ForeignKey, Boolean
+from sqlalchemy import Integer, String, Double, Date, DateTime, ForeignKey, Boolean, text
 from sqlalchemy.orm import relationship, Mapped, mapped_column
 from datetime import date, datetime
 from typing import Optional
@@ -72,6 +72,8 @@ class SaisonVerleih(Base):
     Ueberweisung: Mapped[bool | None] = mapped_column(Boolean)
     Bezahlt: Mapped[bool | None] = mapped_column(Boolean)
     Bezahlt_Am: Mapped[date | None] = mapped_column(Date)
+    # Bezahlt in einer Fremdkasse (POS-Connector oder von Hand), "Bezahlt" ist dann trotzdem gesetzt
+    Bezahlt_Fremdkasse: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("0"))
     Zurueck: Mapped[int | None] = mapped_column(Integer)
     Zurueck_Am: Mapped[date | None] = mapped_column(Date)
     # Ablauf: vorbereitung -> vorbereitet (alle Bindungen geprüft) -> unterwegs (abgeholt) -> zurueck.

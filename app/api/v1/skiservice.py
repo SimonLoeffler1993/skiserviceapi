@@ -17,7 +17,7 @@ from app.utils.skiscannerguimanager import scanner_gui_manager as scanner_manage
 from app.utils.mail import sendeFertigMail, skizusammenfassen
 
 from app.services import skiserviceauftrag
-from app.services.bezahlstatus import auftrag_bezahlt_setzen
+from app.services.bezahlstatus import FremdkasseMitQuittung, auftrag_bezahlt_setzen
 from app.schemas.quittung import BezahltSetzen
 from app.schemas.antwort import Erfolg
 
@@ -36,7 +36,7 @@ async def skiauftragListe(
     sortierung: Literal["neueste", "aelteste"] = Query(default="neueste", description="Zuletzt oder zuerst erfasste oben"),
     suche: Optional[str] = Query(default=None, max_length=100, description="Teil von Vor- und/oder Nachname des Kunden"),
     status: Optional[Literal["bearbeitung", "fertig", "abgeholt"]] = Query(default=None, description="Nur Aufträge mit diesem Status"),
-    bezahlt: Optional[Literal["ja", "nein"]] = Query(default=None, description="Nur bezahlte bzw. offene Aufträge"),
+    bezahlt: Optional[Literal["ja", "nein", "fremdkasse"]] = Query(default=None, description="Nur bezahlte, offene bzw. über eine Fremdkasse bezahlte Aufträge"),
     benachrichtigt: Optional[Literal["ja", "nein"]] = Query(default=None, description="Nur benachrichtigte bzw. nicht benachrichtigte Aufträge"),
     erledigte: bool = Query(default=True, description="false blendet erledigte Aufträge aus (abgeholt und bezahlt)"),
     db: Session = Depends(get_db)
@@ -266,11 +266,17 @@ def setze_auftrag_bezahlt(skiservice_auftrag_id: int, daten: BezahltSetzen, db: 
     """
     Setzt den Auftrag von Hand auf bezahlt oder nicht bezahlt.
     Mit mit_quittung werden die Quittung und alle Positionen darauf ebenfalls geändert.
+    Mit fremdkasse (nur ohne Quittung) gilt er als in einer Fremdkasse bezahlt.
     Mit quittung_entfernen wird bei "nicht bezahlt" nur dieser Auftrag von der Quittung genommen.
     """
     if daten.quittung_entfernen:
         pruefe_recht("quittungen.verwalten")
-    if auftrag_bezahlt_setzen(db, skiservice_auftrag_id, daten.bezahlt, daten.mit_quittung, daten.quittung_entfernen) is None:
+    try:
+        ergebnis = auftrag_bezahlt_setzen(db, skiservice_auftrag_id, daten.bezahlt, daten.mit_quittung, daten.quittung_entfernen,
+                                daten.fremdkasse)
+    except FremdkasseMitQuittung as fehler:
+        raise HTTPException(status_code=422, detail=str(fehler))
+    if ergebnis is None:
         raise HTTPException(status_code=404, detail="Auftrag nicht gefunden")
     return crud_skiservice.getSkiserviceAuftrag(db, skiservice_auftrag_id)
 

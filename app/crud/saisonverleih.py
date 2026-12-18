@@ -96,6 +96,8 @@ def get_saisonverleih_liste(
     # Bezahlt leer gilt als nicht bezahlt
     if bezahlt == "ja":
         query = query.filter(SaisonVerleih.Bezahlt.is_(True))
+    elif bezahlt == "fremdkasse":
+        query = query.filter(SaisonVerleih.Bezahlt.is_(True), SaisonVerleih.Bezahlt_Fremdkasse.is_(True))
     elif bezahlt == "nein":
         query = query.filter(or_(SaisonVerleih.Bezahlt.is_(None), SaisonVerleih.Bezahlt.is_(False)))
     if benachrichtigt is not None:

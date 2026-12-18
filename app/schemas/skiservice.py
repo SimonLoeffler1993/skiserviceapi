@@ -61,6 +61,8 @@ class AuftragSchema(BaseModel):
     anzahlung: Optional[str] = None
     bezahlt: str
     bezahlt_am: Optional[date] = None
+    # In einer Fremdkasse bezahlt (POS-Connector oder von Hand), bezahlt ist dann "ja"
+    bezahlt_fremdkasse: bool = False
     benachrichtigt: str
     abgerechnet: Optional[int] = None
     uberweisung: Optional[int] = None

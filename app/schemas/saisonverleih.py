@@ -146,6 +146,8 @@ class BindungGeprueftAnfrage(BaseModel):
 
 
 class SaisonVerleihRead(SaisonVerleihBase):
+    # In einer Fremdkasse bezahlt (POS-Connector oder von Hand), Bezahlt ist dann gesetzt
+    Bezahlt_Fremdkasse: bool = False
     ID: int
     Status: VerleihStatus = "unterwegs"
     Abgeholt_Am: date | None = None

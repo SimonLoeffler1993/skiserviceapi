@@ -167,6 +167,8 @@ def get_skiservice_liste(
     # In alten Daten steht "ja" in unterschiedlicher Schreibweise, leer gilt als nein
     if bezahlt == "ja":
         query = query.filter(func.lower(Auftrag.bezahlt) == "ja")
+    elif bezahlt == "fremdkasse":
+        query = query.filter(func.lower(Auftrag.bezahlt) == "ja", Auftrag.bezahlt_fremdkasse.is_(True))
     elif bezahlt == "nein":
         query = query.filter(or_(Auftrag.bezahlt.is_(None), func.lower(Auftrag.bezahlt) != "ja"))
 

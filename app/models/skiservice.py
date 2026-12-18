@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, Integer, String, Double, Date, DateTime, TIMESTAMP, Text, ForeignKey, Numeric
+from sqlalchemy import Boolean, Integer, String, Double, Date, DateTime, TIMESTAMP, Text, ForeignKey, Numeric, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
 from datetime import date, datetime
@@ -67,6 +67,9 @@ class Auftrag(Base):
     anzahlung: Mapped[Optional[str]] = mapped_column("Anzahlung", String(11))
     bezahlt: Mapped[str] = mapped_column("Bezahlt", String(11), default="nein")
     bezahlt_am: Mapped[Optional[date]] = mapped_column("Bezahlt_Am", Date)
+    # Bezahlt in einer Fremdkasse (POS-Connector oder von Hand), "bezahlt" ist dann trotzdem "ja"
+    bezahlt_fremdkasse: Mapped[bool] = mapped_column("Bezahlt_Fremdkasse", Boolean, nullable=False, default=False,
+                                                     server_default=text("0"))
     benachrichtigt: Mapped[str] = mapped_column("Benachrichtigt", String(10), default="nein")
     abgerechnet: Mapped[Optional[int]] = mapped_column("Abgerechnet", Integer)
     uberweisung: Mapped[Optional[int]] = mapped_column("Uberweisung", Integer)
