@@ -238,16 +238,13 @@ def _leistung_anwenden(db: Session, ski: Ski, dienstleistung_id: int | None) -> 
 
 def _kein_service_anwenden(db: Session, ski: Ski) -> None:
     """
-    Leistung „Kein Service“: der Ski bekommt nur einen Bindungscheck, sein Service-Preis ist immer 0.
-    Ohne Bindungscheck ergibt das keinen Auftrag. Nach dem Setzen aller Felder aufrufen.
+    Leistung „Kein Service“: der Service-Preis ist immer 0. Der Bindungscheck ist im Center vorbelegt,
+    lässt sich aber abwählen. Nach dem Setzen aller Felder aufrufen.
     Über die ID gelesen, die Relation ist nach dem Ändern der ID noch nicht neu geladen.
     """
     leistung = db.get(SkiServicePreise, ski.dienstleistung_id) if ski.dienstleistung_id else None
-    if leistung is None or not leistung.KeinService:
-        return
-    if not ski.bindung_check:
-        raise LeistungUngueltig(f"„{leistung.Service}“ geht nur zusammen mit einem Bindungscheck.")
-    ski.preis = 0
+    if leistung is not None and leistung.KeinService:
+        ski.preis = 0
 
 
 def _bindung_leistung_anwenden(db: Session, ski: Ski) -> None:
