@@ -95,6 +95,7 @@ def createSkiserviceAuftrag(db: Session, auftrag_data: AuftragCreateSchema):
     )
     for ski, ski_daten in zip(new_auftrag.skis, auftrag_data.skis):
         _leistung_anwenden(db, ski, ski_daten.dienstleistung_id)
+        _kein_service_anwenden(db, ski)
         _bindung_leistung_anwenden(db, ski)
         setze_bindungsdaten(db, ski, auftrag_data.kunden_id, ski_daten.bindungsdaten, ski_daten.vorlage_id)
     db.add(new_auftrag)
@@ -118,7 +119,15 @@ def setzeBindungGeprueft(db: Session, ski_ids: list[int]) -> list[int]:
                                kunde_id=ski.auftrag.kunden_id if ski.auftrag else None, text=ski.name or "")
         ski.bindung_status = True
         ski.gepueft = date.today()
+        # Nur Bindungscheck („Kein Service“): mit der Prüfung ist der Ski fertig
+        if ski.nur_bindung and ski.status != 1:
+            ereignisse.erfasse(db, "ski_fertig", auftrag_id=ski.auftrag_id,
+                               kunde_id=ski.auftrag.kunden_id if ski.auftrag else None, text=ski.name or "")
+            ski.status = 1
+            ski.fertig_date = datetime.now().strftime("%d.%m.%Y")
     auftrag_ids = sorted({ski.auftrag_id for ski in skis if ski.auftrag_id is not None})
+    for auftrag in {ski.auftrag for ski in skis if ski.auftrag is not None}:
+        _fertig_status_aktualisieren(auftrag)
 
     db.commit()
     return auftrag_ids
@@ -225,6 +234,20 @@ def _leistung_anwenden(db: Session, ski: Ski, dienstleistung_id: int | None) -> 
     ski.dienstleistung_id = leistung.id
     if not ski.service:
         ski.service = leistung.Service
+
+
+def _kein_service_anwenden(db: Session, ski: Ski) -> None:
+    """
+    Leistung „Kein Service“: der Ski bekommt nur einen Bindungscheck, sein Service-Preis ist immer 0.
+    Ohne Bindungscheck ergibt das keinen Auftrag. Nach dem Setzen aller Felder aufrufen.
+    Über die ID gelesen, die Relation ist nach dem Ändern der ID noch nicht neu geladen.
+    """
+    leistung = db.get(SkiServicePreise, ski.dienstleistung_id) if ski.dienstleistung_id else None
+    if leistung is None or not leistung.KeinService:
+        return
+    if not ski.bindung_check:
+        raise LeistungUngueltig(f"„{leistung.Service}“ geht nur zusammen mit einem Bindungscheck.")
+    ski.preis = 0
 
 
 def _bindung_leistung_anwenden(db: Session, ski: Ski) -> None:
@@ -343,6 +366,7 @@ def fuegeSkiHinzu(db: Session, auftrag_id: int, ski_daten: SkiCreateSchema):
         bindung_check=ski_daten.bindung_check,
     )
     _leistung_anwenden(db, neuer_ski, ski_daten.dienstleistung_id)
+    _kein_service_anwenden(db, neuer_ski)
     _bindung_leistung_anwenden(db, neuer_ski)
     auftrag.skis.append(neuer_ski)
     setze_bindungsdaten(db, neuer_ski, auftrag.kunden_id, ski_daten.bindungsdaten, ski_daten.vorlage_id)
@@ -379,6 +403,8 @@ def aendereSki(db: Session, auftrag_id: int, ski_id: int, daten: SkiUpdateSchema
         if wert is None and feld not in ("komentar",):
             continue
         setattr(ski, feld, wert)
+    if preisrelevant:
+        _kein_service_anwenden(db, ski)
     if "bindung_check" in aenderungen:
         _bindung_leistung_anwenden(db, ski)
     if "status" in aenderungen and (status_vorher == 1) != (ski.status == 1):

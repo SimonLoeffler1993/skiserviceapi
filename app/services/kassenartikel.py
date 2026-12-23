@@ -70,7 +70,8 @@ class KasseService:
         )
 
     def _ski_zu_artikel(self, ski: Ski) -> list[KasseEinzelArtikelSchema]:
-        positionen = [
+        # „Kein Service“ (nur Bindungscheck) erscheint nicht als 0-€-Position
+        positionen = [] if ski.nur_bindung else [
             KasseEinzelArtikelSchema(
                 id=ski.id,
                 bezeichnung=ski.service,

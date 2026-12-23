@@ -10,13 +10,23 @@ from app.schemas.skiservicepreise import SkiServicePreiseBase, SkiServicePreisUp
 def get_ski_service_preise(db: Session):
     return db.query(SkiServicePreise).order_by(SkiServicePreise.id).all()
 
+class KeinServiceKonflikt(Exception):
+    """„Kein Service“ und Bindungsservice schließen sich aus."""
+
+
+KEIN_SERVICE_BINDUNG = "Der Bindungsservice kann nicht „Kein Service“ sein."
+
+
 def create_ski_service_preis(db: Session, preis_data: SkiServicePreiseBase):
-    # db_service_preis = SkiServicePreiseBase(**preis_data.model_dump())
+    if preis_data.kein_service and preis_data.bindung:
+        raise KeinServiceKonflikt(KEIN_SERVICE_BINDUNG)
     new_preis = SkiServicePreise(
         Service=preis_data.service,
-        Preis=str(preis_data.preis),
+        # Kein Service kostet nie etwas
+        Preis="0" if preis_data.kein_service else str(preis_data.preis),
         Bindung=preis_data.bindung,
         Artikelnummer=preis_data.artikelnummer,
+        KeinService=preis_data.kein_service,
     )
     db.add(new_preis)
     db.commit()
@@ -31,6 +41,8 @@ def setze_bindungsservice(db: Session, bindungsserviceid: int):
     kandidat = db.get(SkiServicePreise, bindungsserviceid)
     if kandidat is not None and kandidat.Archiviert:
         raise LeistungArchiviert("Ein archivierter Service kann nicht Bindungsservice werden. Erst wiederherstellen.")
+    if kandidat is not None and kandidat.KeinService:
+        raise KeinServiceKonflikt(KEIN_SERVICE_BINDUNG)
     aktuellerBindungsService = db.query(SkiServicePreise).filter(SkiServicePreise.Bindung == True).first()
     if aktuellerBindungsService:
         if aktuellerBindungsService.id == bindungsserviceid:
@@ -57,17 +69,26 @@ def hole_ski_service_preis(db: Session, preis_id: int) -> SkiServicePreise | Non
 
 
 def aendere_ski_service_preis(db: Session, preis_id: int, daten: SkiServicePreisUpdate) -> SkiServicePreise | None:
-    """Ändert Name, Preis und/oder Artikelnummer der Fremdkasse. Bestehende Skis behalten ihre Kopie von Name und Preis."""
+    """
+    Ändert Name, Preis, Artikelnummer der Fremdkasse und/oder „Kein Service“.
+    Bestehende Skis behalten ihre Kopie von Name und Preis.
+    """
     preis = hole_ski_service_preis(db, preis_id)
     if not preis:
         return None
     werte = daten.model_dump(exclude_unset=True)
+    if werte.get("kein_service") is not None:
+        if werte["kein_service"] and preis.Bindung:
+            raise KeinServiceKonflikt(KEIN_SERVICE_BINDUNG)
+        preis.KeinService = werte["kein_service"]
     if werte.get("service") is not None:
         preis.Service = werte["service"].strip()
     if werte.get("preis") is not None:
         preis.Preis = str(werte["preis"])
     if "artikelnummer" in werte:
         preis.Artikelnummer = werte["artikelnummer"]
+    if preis.KeinService:
+        preis.Preis = "0"
     db.commit()
     db.refresh(preis)
     return preis

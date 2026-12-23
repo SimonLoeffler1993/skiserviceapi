@@ -57,8 +57,9 @@ def auftrag_gruppe(auftrag: Auftrag) -> QuittungGruppeArtikel:
     bindung_Counter: Counter[float] = Counter()
 
     for ski in auftrag.skis:
-        # Wen Service und Preis identisch ist wird Hochgezählt
-        service_Counter[(ski.service, ski.preis)] += 1
+        # Wen Service und Preis identisch ist wird Hochgezählt, „Kein Service“ ohne 0-€-Position
+        if not ski.nur_bindung:
+            service_Counter[(ski.service, ski.preis)] += 1
         if ski.bindung_check:
             bindung_Counter[ski.bindung_preis] += 1
 

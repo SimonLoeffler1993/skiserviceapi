@@ -14,3 +14,6 @@ class SkiServicePreise(Base):
     Artikelnummer: Mapped[str | None] = mapped_column("Artikelnummer", String(64), nullable=True)
     # Archiviert: nicht mehr wählbar, bleibt aber mit bestehenden Skis verknüpft (Löschen nur ohne Verknüpfung)
     Archiviert: Mapped[bool] = mapped_column("Archiviert", Boolean, nullable=False, default=False, server_default=false())
+    # Kein Service: der Ski bekommt nur einen Bindungscheck, Preis fest 0 €,
+    # zählt nicht in den Auswertungen und erscheint nicht auf Kasse, Quittung und POS-Connector
+    KeinService: Mapped[bool] = mapped_column("KeinService", Boolean, nullable=False, default=False, server_default=false())
