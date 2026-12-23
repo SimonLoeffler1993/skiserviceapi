@@ -14,12 +14,36 @@ class KeinServiceKonflikt(Exception):
     """„Kein Service“ und Bindungsservice schließen sich aus."""
 
 
+class KeinServiceVergeben(Exception):
+    """„Kein Service“ hat schon eine andere aktive Leistung, es gibt ihn nur einmal."""
+
+
 KEIN_SERVICE_BINDUNG = "Der Bindungsservice kann nicht „Kein Service“ sein."
+
+
+def _kein_service_inhaber(db: Session, ausser_id: int | None = None) -> SkiServicePreise | None:
+    """
+    Die aktive Leistung mit „Kein Service“. Archivierte behalten den Haken (ihre alten Ski
+    bleiben „nur Bindung“), zählen hier aber nicht.
+    """
+    abfrage = db.query(SkiServicePreise).filter(
+        SkiServicePreise.KeinService.is_(True), SkiServicePreise.Archiviert.is_(False))
+    if ausser_id is not None:
+        abfrage = abfrage.filter(SkiServicePreise.id != ausser_id)
+    return abfrage.first()
+
+
+def _kein_service_frei(db: Session, ausser_id: int | None = None) -> None:
+    inhaber = _kein_service_inhaber(db, ausser_id)
+    if inhaber is not None:
+        raise KeinServiceVergeben(f"„Kein Service“ ist bereits bei „{inhaber.Service}“ gesetzt. Dort erst entfernen.")
 
 
 def create_ski_service_preis(db: Session, preis_data: SkiServicePreiseBase):
     if preis_data.kein_service and preis_data.bindung:
         raise KeinServiceKonflikt(KEIN_SERVICE_BINDUNG)
+    if preis_data.kein_service:
+        _kein_service_frei(db)
     new_preis = SkiServicePreise(
         Service=preis_data.service,
         # Kein Service kostet nie etwas
@@ -80,6 +104,8 @@ def aendere_ski_service_preis(db: Session, preis_id: int, daten: SkiServicePreis
     if werte.get("kein_service") is not None:
         if werte["kein_service"] and preis.Bindung:
             raise KeinServiceKonflikt(KEIN_SERVICE_BINDUNG)
+        if werte["kein_service"] and not preis.KeinService and not preis.Archiviert:
+            _kein_service_frei(db, preis.id)
         preis.KeinService = werte["kein_service"]
     if werte.get("service") is not None:
         preis.Service = werte["service"].strip()
@@ -120,13 +146,18 @@ def loesche_ski_service_preis(db: Session, preis_id: int) -> Literal["nicht_gefu
     return None
 
 
-def setze_archiviert(db: Session, preis_id: int, archiviert: bool) -> SkiServicePreise | Literal["nicht_gefunden", "bindung"]:
-    """Archivieren oder wiederherstellen. Der aktuelle Bindungsservice kann nicht archiviert werden."""
+def setze_archiviert(db: Session, preis_id: int, archiviert: bool) -> SkiServicePreise | Literal["nicht_gefunden", "bindung", "kein_service"]:
+    """
+    Archivieren oder wiederherstellen. Der aktuelle Bindungsservice kann nicht archiviert werden,
+    eine Leistung mit „Kein Service“ nur wiederhergestellt werden, wenn keine andere aktive ihn hat.
+    """
     preis = hole_ski_service_preis(db, preis_id)
     if not preis:
         return "nicht_gefunden"
     if archiviert and preis.Bindung:
         return "bindung"
+    if not archiviert and preis.Archiviert and preis.KeinService and _kein_service_inhaber(db, preis.id):
+        return "kein_service"
     preis.Archiviert = archiviert
     db.commit()
     db.refresh(preis)
