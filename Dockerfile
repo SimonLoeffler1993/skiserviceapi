@@ -2,6 +2,10 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
+# Kurzer Commit-Hash, von GitHub Actions übergeben (Anzeige auf der Seite „Über“ im Center)
+ARG APP_COMMIT=
+ENV APP_COMMIT=$APP_COMMIT
+
 # Sicherheitsupdates des Basis-Images einspielen und Systemabhängigkeiten installieren
 RUN apt-get update && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends \
@@ -21,6 +25,7 @@ RUN pip install --no-cache-dir --upgrade "pip>=26.2.0" "setuptools>=84.1.0" \
     && pip install --no-cache-dir -r requirements.txt
 
 # Anwendungscode kopieren
+COPY VERSION .
 COPY ./app ./app
 COPY alembic.ini .
 COPY ./alembic ./alembic

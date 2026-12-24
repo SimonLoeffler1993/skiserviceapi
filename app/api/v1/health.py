@@ -6,7 +6,8 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.db.deps import get_db
-from app.schemas.health import HealthAntwort
+from app.core.version import COMMIT, VERSION
+from app.schemas.health import HealthAntwort, VersionAntwort
 
 router = APIRouter(
     prefix="/health",
@@ -39,3 +40,9 @@ def health(db: Session = Depends(get_db)):
     Bei nicht erreichbarer Datenbank 503.
     """
     return health_antwort(db)
+
+
+@router.get("/version", response_model=VersionAntwort)
+def version():
+    """Installierte Version der API (für die Seite „Über“ im Center), ohne Datenbank und ohne Anmeldung."""
+    return VersionAntwort(version=VERSION, commit=COMMIT)
