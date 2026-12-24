@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.models.saisonverleih import SaisonVerleih, SaisonVerleihMaterial
 from app.models.skiservice import Auftrag, Ski
+from app.models.skiservicepreise import SkiServicePreise
 from app.schemas.werkstatt import (VerleihStatusZahlen, WerkstattAuswertung, WerkstattSki, WerkstattVerleih,
                                    WerkstattVerleihZahlen, Zeitraum)
 
@@ -45,11 +46,14 @@ def _zaehle(zeitraum: Zeitraum, am: Optional[date], heute: date) -> None:
 
 def offene_ski(db: Session, saison_id: int) -> list[WerkstattSki]:
     """Ski der Saison, deren Leistung oder Bindungscheck noch offen ist. Dringendste zuerst."""
-    service_offen = or_(Ski.status.is_(None), Ski.status != 1)
+    # „Kein Service“ (nur Bindungscheck) hat keine offene Leistung, nur die Bindung
+    nur_bindung = SkiServicePreise.KeinService.is_(True)
+    service_offen = and_(or_(Ski.status.is_(None), Ski.status != 1), or_(SkiServicePreise.id.is_(None), ~nur_bindung))
     bindung_offen = and_(Ski.bindung_check.is_(True), or_(Ski.bindung_status.is_(None), Ski.bindung_status.is_(False)))
     skis = (
         db.query(Ski)
         .join(Ski.auftrag)
+        .outerjoin(SkiServicePreise, SkiServicePreise.id == Ski.dienstleistung_id)
         .filter(Auftrag.zu == str(saison_id))
         # Abgeholte Aufträge sind erledigt
         .filter(or_(Auftrag.wie.is_(None), Auftrag.wie != "2"))
@@ -69,7 +73,7 @@ def offene_ski(db: Session, saison_id: int) -> list[WerkstattSki]:
             kunde_name=_kunde_name(auftrag.kunde),
             service=ski.service,
             komentar=ski.komentar,
-            service_offen=ski.status != 1,
+            service_offen=ski.status != 1 and not ski.nur_bindung,
             bindung_offen=bool(ski.bindung_check) and not ski.bindung_status,
             abhol_date=auftrag.abhol_date,
         ))
@@ -112,15 +116,19 @@ def auswertung(db: Session, saison_id: int) -> WerkstattAuswertung:
     ski_gesamt = bindung_gesamt = service_offen = bindung_offen = 0
 
     zeilen = (
-        db.query(Ski.status, Ski.fertig_date, Ski.bindung_check, Ski.bindung_status, Ski.gepueft, Auftrag.wie)
+        db.query(Ski.status, Ski.fertig_date, Ski.bindung_check, Ski.bindung_status, Ski.gepueft, Auftrag.wie,
+                 SkiServicePreise.KeinService)
         .join(Ski.auftrag)
+        .outerjoin(SkiServicePreise, SkiServicePreise.id == Ski.dienstleistung_id)
         .filter(Auftrag.zu == str(saison_id))
         .all()
     )
-    for status, fertig_date, bindung_check, bindung_status, gepueft, wie in zeilen:
+    for status, fertig_date, bindung_check, bindung_status, gepueft, wie, kein_service in zeilen:
         ski_gesamt += 1
         abgeholt = wie == "2"
-        if status == 1:
+        if kein_service:
+            pass  # nur Bindungscheck: zählt nicht als Service
+        elif status == 1:
             _zaehle(service_fertig, _text_datum(fertig_date), heute)
         elif not abgeholt:
             service_offen += 1

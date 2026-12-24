@@ -92,7 +92,9 @@ def _service(auftrag: Auftrag) -> PosAufloesung:
     sammler = _Sammler()
     for ski in auftrag.skis:
         leistung = ski.dienstleistung
-        if leistung is not None:
+        if leistung is not None and leistung.KeinService:
+            pass  # nur Bindungscheck, keine Service-Position
+        elif leistung is not None:
             sammler.hinzu(leistung.Artikelnummer, leistung.Service, _zahl(ski.preis))
         else:
             sammler.hinzu(None, f"{ski.service or 'Ski ' + str(ski.id)} (keine Leistung zugeordnet)", _zahl(ski.preis))

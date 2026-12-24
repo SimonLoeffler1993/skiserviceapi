@@ -28,6 +28,8 @@ class SkiSchema(BaseModel):
     bindungsdaten: Optional[BindungsdatenRead] = None
     # Gewählte Leistung, leer bei alten Ski ohne Zuordnung
     dienstleistung_id: Optional[int] = None
+    # Leistung „Kein Service“: nur Bindungscheck, die Bindungsprüfung stellt den Ski fertig
+    nur_bindung: bool = False
 
     model_config = {"from_attributes": True}
 

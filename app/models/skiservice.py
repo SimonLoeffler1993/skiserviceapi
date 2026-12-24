@@ -41,6 +41,11 @@ class Ski(Base):
     bindung_dienstleistung: Mapped[Optional["SkiServicePreise"]] = relationship(
         "SkiServicePreise", foreign_keys=[bindung_dienstleistung_id], viewonly=True)
 
+    @property
+    def nur_bindung(self) -> bool:
+        """Leistung „Kein Service“: nur Bindungscheck, mit der Bindungsprüfung ist der Ski fertig."""
+        return bool(self.dienstleistung is not None and self.dienstleistung.KeinService)
+
     # Relation zu Auftrag
     auftrag: Mapped["Auftrag"] = relationship("Auftrag", back_populates="skis")
     # Bindungsdaten des Fahrers (nur bei Bindungscheck)
