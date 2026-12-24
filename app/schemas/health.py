@@ -8,6 +8,12 @@ class HealthAntwort(BaseModel):
     datenbank: bool
 
 
+class VersionAntwort(BaseModel):
+    """Installierte Version der API, commit nur bei Images aus GitHub Actions."""
+    version: str
+    commit: Optional[str] = None
+
+
 class MeldenAntwort(HealthAntwort):
     """Antwort an den Scanner auf /melden. update steht nur drin (true), wenn im Center ein Update angestoßen wurde."""
     update: Optional[bool] = None
