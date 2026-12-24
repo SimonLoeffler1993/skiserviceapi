@@ -16,6 +16,7 @@ from app.api.v1 import einstellungen
 from app.api.v1 import bindungsdaten
 from app.api.v1 import handware
 from app.api.v1 import health
+from app.core.version import VERSION
 from app.api.v1 import posconnector
 from app.api.v1 import checkin
 from app.api.v1 import mailvorlagen
@@ -71,7 +72,7 @@ async def lifespan(app: FastAPI):
         logging.getLogger(__name__).exception("Benutzerverwaltung konnte nicht vorbereitet werden")
     yield
 
-app = FastAPI(title="SkiApp API", version="0.0.1", lifespan=lifespan)
+app = FastAPI(title="SkiApp API", version=VERSION, lifespan=lifespan)
 logger = logging.getLogger(__name__)
 
 

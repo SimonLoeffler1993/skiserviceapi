@@ -159,15 +159,24 @@ async def get_preise(db: Session = Depends(get_db)):
 
 @router.post("/preise", response_model=SkiServicePreiseSchema, dependencies=[Depends(recht("preise.verwalten"))])
 async def create_preis(preis: SkiServicePreiseBase, db: Session = Depends(get_db)):
-    new_preis = crud_skiservicepreis.create_ski_service_preis(db, preis)
-    return new_preis
+    try:
+        return crud_skiservicepreis.create_ski_service_preis(db, preis)
+    except crud_skiservicepreis.KeinServiceKonflikt as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except crud_skiservicepreis.KeinServiceVergeben as e:
+        raise HTTPException(status_code=409, detail=str(e))
 
 @router.patch("/preise/{preis_id}", response_model=SkiServicePreiseSchema, dependencies=[Depends(recht("preise.verwalten"))])
 async def aendere_preis(preis_id: int, daten: SkiServicePreisUpdate, db: Session = Depends(get_db)):
     """
     Ändert Name und/oder Preis eines Service. Bestehende Aufträge behalten Name und Preis.
     """
-    preis = crud_skiservicepreis.aendere_ski_service_preis(db, preis_id, daten)
+    try:
+        preis = crud_skiservicepreis.aendere_ski_service_preis(db, preis_id, daten)
+    except crud_skiservicepreis.KeinServiceKonflikt as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except crud_skiservicepreis.KeinServiceVergeben as e:
+        raise HTTPException(status_code=409, detail=str(e))
     if not preis:
         raise HTTPException(status_code=404, detail="Service nicht gefunden")
     return preis
@@ -192,6 +201,8 @@ async def archiviere_preis(preis_id: int, daten: SkiServicePreisArchivieren, db:
         raise HTTPException(status_code=404, detail="Service nicht gefunden")
     if ergebnis == "bindung":
         raise HTTPException(status_code=409, detail="Der Bindungsservice kann nicht archiviert werden. Erst einen anderen Service als Bindungsservice festlegen.")
+    if ergebnis == "kein_service":
+        raise HTTPException(status_code=409, detail="„Kein Service“ hat schon eine andere aktive Leistung. Dort erst den Haken entfernen.")
     return ergebnis
 
 @router.delete("/preise/{preis_id}", response_model=Erfolg, dependencies=[Depends(recht("preise.verwalten"))])
@@ -239,6 +250,10 @@ async def set_bindungsservice(bindungsserviceid: int, db: Session = Depends(get_
     try:
         updated_preis = crud_skiservicepreis.setze_bindungsservice(db, bindungsserviceid)
     except crud_skiservicepreis.LeistungArchiviert as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except crud_skiservicepreis.KeinServiceKonflikt as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except crud_skiservicepreis.KeinServiceVergeben as e:
         raise HTTPException(status_code=409, detail=str(e))
     if not updated_preis:
         raise HTTPException(status_code=404, detail="Bindungsservice nicht gefunden")

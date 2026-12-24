@@ -82,7 +82,8 @@ def erstelle(db: Session, kunde: SkiKunde, von: date | None, bis: date | None) -
         for ski in sorted(auftrag.skis, key=lambda s: s.id):
             ski_name = (ski.name or "").strip() or f"Ski {ski.id}"
             ski_fertig = _textdatum(ski.fertig_date) or auftrag_fertig
-            kandidaten = [BerichtLeistung(
+            # „Kein Service“ (nur Bindungscheck): nur die Bindungszeile zählt
+            kandidaten = [] if ski.nur_bindung else [BerichtLeistung(
                 ski_name=ski_name,
                 leistung=(ski.service or "").strip() or OHNE_SERVICE,
                 preis=float(ski.preis or 0),

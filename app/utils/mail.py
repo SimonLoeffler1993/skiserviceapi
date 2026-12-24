@@ -18,9 +18,11 @@ def skizusammenfassen(skis: list[SkiSchema]) -> dict:
     for ski in skis:
         if ski is None:
             continue
-        zusammenfassung[ski.service]["anzahl"] += 1
-        zusammenfassung[ski.service]["service"] = ski.service
-        zusammenfassung[ski.service]["gesamtpreis"] += float(ski.preis)
+        # „Kein Service“ (nur Bindungscheck): nur die Bindungszeile
+        if not ski.nur_bindung:
+            zusammenfassung[ski.service]["anzahl"] += 1
+            zusammenfassung[ski.service]["service"] = ski.service
+            zusammenfassung[ski.service]["gesamtpreis"] += float(ski.preis)
         if ski.bindung_check:
             zusammenfassung["Bindungscheck"]["anzahl"] += 1
             zusammenfassung["Bindungscheck"]["service"] = "Bindungscheck"

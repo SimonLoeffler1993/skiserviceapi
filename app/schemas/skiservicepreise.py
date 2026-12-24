@@ -11,6 +11,8 @@ class SkiServicePreiseBase(BaseModel):
     bindung: Optional[bool] = Field(default=None, alias="Bindung")
     # Artikelnummer in der Fremdkasse (POS-Connector)
     artikelnummer: Artikelnummer = Field(default=None, alias="Artikelnummer")
+    # Kein Service (nur Bindungscheck): Preis ist immer 0
+    kein_service: bool = Field(default=False, alias="KeinService")
 
 
 class SkiServicePreiseSchema(SkiServicePreiseBase):
@@ -26,6 +28,8 @@ class SkiServicePreisUpdate(BaseModel):
     preis: Optional[int] = Field(default=None, alias="Preis", ge=0)
     # Leer bzw. null entfernt die Zuordnung
     artikelnummer: Artikelnummer = Field(default=None, alias="Artikelnummer")
+    # Kein Service (nur Bindungscheck): setzt den Preis auf 0
+    kein_service: Optional[bool] = Field(default=None, alias="KeinService")
 
 
 class SkiServicePreisArchivieren(BaseModel):
