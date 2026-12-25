@@ -68,7 +68,7 @@ def letzte_kunden(db: Session = Depends(get_db)):
     return crud_kunde.letzte_kunden(db, anzahl)
 
 @router.get("/{kunde_id}", response_model=SkiKundeOut, dependencies=[Depends(geraet_oder_angemeldet("terminal"))])
-async def get_kunde(kunde_id: int, db: Session = Depends(get_db)):
+def get_kunde(kunde_id: int, db: Session = Depends(get_db)):
     kunde = crud_kunde.get_kunde(db, kunde_id)
     if kunde is None:
         raise HTTPException(status_code=404, detail="Kunde nicht gefunden")
@@ -118,7 +118,7 @@ def get_bericht(
     )
 
 @router.put("/{kunde_id}", response_model=KundeGespeichertErgebnis, dependencies=[Depends(geraet_oder_angemeldet("terminal", "kunden.bearbeiten"))])
-async def update_kunde(kunde_id: int, kunde: SkiKundeSpeichern, db: Session = Depends(get_db)):
+def update_kunde(kunde_id: int, kunde: SkiKundeSpeichern, db: Session = Depends(get_db)):
     existing_kunde = crud_kunde.get_kunde(db, kunde_id)
     if not existing_kunde:
         raise HTTPException(status_code=404, detail="Kunde nicht gefunden")
@@ -130,7 +130,7 @@ async def update_kunde(kunde_id: int, kunde: SkiKundeSpeichern, db: Session = De
         raise HTTPException(status_code=400, detail="PLZ nicht gefunden")
 
 @router.post("/erfassen", response_model=KundeErfasstErgebnis, dependencies=[Depends(geraet_oder_angemeldet("terminal", "kunden.anlegen"))])
-async def erfassen_kunde(kunde: SkiKundeSpeichern, db: Session = Depends(get_db)):
+def erfassen_kunde(kunde: SkiKundeSpeichern, db: Session = Depends(get_db)):
     return crud_kunde.erfassen_kunde(db, kunde)
 
 

@@ -23,6 +23,7 @@ from app.api.v1 import mailvorlagen
 from app.api.v1 import mailprotokoll
 from app.api.v1 import werkstatt
 from app.api.v1 import auth, benutzer, geraete, ereignisse, rollen, gruppen
+from app.core.auslastung import AuslastungBegrenzen
 from app.core.cors import EinstellungsCors
 from app.core.zugriff import angemeldet, angemeldet_ausser, recht, schreibrecht
 from app.db.base import Base
@@ -99,6 +100,9 @@ async def zu_lange_eingabe(request: Request, fehler: DataError):
     logger.warning("Ungültige Eingabe für die Datenbank bei %s %s: %s", request.method, request.url.path, fehler.orig)
     return JSONResponse(status_code=422, content={"detail": "Eine Eingabe ist zu lang oder ungültig."})
 
+
+# Vor CORS eintragen: CORS liegt dann außen und auch die 503 bei Überlast trägt seine Header
+app.add_middleware(AuslastungBegrenzen)
 
 # CORS nach ERLAUBTE_URSPRUENGE (Einstellungen → Benutzer & Anmeldung)
 app.add_middleware(EinstellungsCors)

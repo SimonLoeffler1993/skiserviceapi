@@ -14,9 +14,11 @@ from app.schemas.scanner import ScanAntwort, ScannerRead, ScannerWebSocketMessag
 from app.schemas.skiservice import AuftragSchema
 from app.services import einstellungen
 from app.services.etikettcode import Etikett, etikett_lesen
-from app.utils.skiscannerguimanager import scanner_gui_manager
 
 logger = logging.getLogger(__name__)
+
+# Antwort an den Scanner und die Meldung an das Center (None = nichts senden)
+Ergebnis = tuple[ScanAntwort, ScannerWebSocketMessage | None]
 
 
 def _countdown(aktion: Literal["fertig", "bindung"]) -> int:
@@ -30,14 +32,14 @@ def _antwort(success: bool, message: str, art=None) -> ScanAntwort:
     return ScanAntwort(success=success, message=message, art=art)
 
 
-async def _fertigstellen(db: Session, scan: ScannerRead, etikett: Etikett) -> ScanAntwort:
+def _fertigstellen(db: Session, scan: ScannerRead, etikett: Etikett) -> Ergebnis:
     if etikett.art != "service":
-        return _antwort(False, "Kein Service-Etikett", etikett.art)
+        return _antwort(False, "Kein Service-Etikett", etikett.art), None
     auftrag = crud_skiservice.getSkiserviceAuftrag(db, etikett.id)
     if auftrag is None:
-        return _antwort(False, f"Auftrag {etikett.id} nicht gefunden", "service")
+        return _antwort(False, f"Auftrag {etikett.id} nicht gefunden", "service"), None
     # Mit Scannername: das Center wählt den Ski aus und stellt ihn nach dem Countdown fertig
-    await scanner_gui_manager.sende_data_broadcast(ScannerWebSocketMessage(
+    meldung = ScannerWebSocketMessage(
         message="Scan abgeschlossen",
         success=True,
         scannername=scan.name,
@@ -46,23 +48,23 @@ async def _fertigstellen(db: Session, scan: ScannerRead, etikett: Etikett) -> Sc
         ski_id=etikett.position_id,
         service_id=auftrag.id,
         data=AuftragSchema.model_validate(auftrag),
-    ))
-    return _antwort(True, f"Auftrag {auftrag.name or auftrag.id} an das Center gesendet", "service")
+    )
+    return _antwort(True, f"Auftrag {auftrag.name or auftrag.id} an das Center gesendet", "service"), meldung
 
 
-async def _bindung_service(db: Session, scan: ScannerRead, etikett: Etikett) -> ScanAntwort:
+def _bindung_service(db: Session, scan: ScannerRead, etikett: Etikett) -> Ergebnis:
     if etikett.position_id is None:
-        return _antwort(False, "Etikett ohne Ski", "service")
+        return _antwort(False, "Etikett ohne Ski", "service"), None
     ski = db.get(Ski, etikett.position_id)
     if ski is None or ski.auftrag_id != etikett.id:
-        return _antwort(False, f"Ski {etikett.position_id} nicht im Auftrag {etikett.id} gefunden", "service")
+        return _antwort(False, f"Ski {etikett.position_id} nicht im Auftrag {etikett.id} gefunden", "service"), None
     auftrag = crud_skiservice.getSkiserviceAuftrag(db, etikett.id)
     if auftrag is None:
-        return _antwort(False, f"Auftrag {etikett.id} nicht gefunden", "service")
+        return _antwort(False, f"Auftrag {etikett.id} nicht gefunden", "service"), None
     # Wie beim Fertigstellen: gespeichert wird erst im Center nach dem Countdown.
     # Bereits geprüft oder kein Bindungscheck beauftragt: das Center zeigt den Ski trotzdem,
     # mit Hinweis und ohne Countdown
-    await scanner_gui_manager.sende_data_broadcast(ScannerWebSocketMessage(
+    meldung = ScannerWebSocketMessage(
         message="Scan abgeschlossen",
         success=True,
         scannername=scan.name,
@@ -71,26 +73,26 @@ async def _bindung_service(db: Session, scan: ScannerRead, etikett: Etikett) -> 
         ski_id=ski.id,
         service_id=auftrag.id,
         data=AuftragSchema.model_validate(auftrag),
-    ))
+    )
     if not ski.bindung_check:
         # Der Scanner meldet weiter einen Fehler (rote LED)
-        return _antwort(False, "Kein Bindungscheck beauftragt", "service")
+        return _antwort(False, "Kein Bindungscheck beauftragt", "service"), meldung
     if ski.bindung_status:
-        return _antwort(True, "Bindung war bereits geprüft", "service")
-    return _antwort(True, f"Bindung von Ski {ski.id} an das Center gesendet", "service")
+        return _antwort(True, "Bindung war bereits geprüft", "service"), meldung
+    return _antwort(True, f"Bindung von Ski {ski.id} an das Center gesendet", "service"), meldung
 
 
-async def _bindung_verleih(db: Session, scan: ScannerRead, etikett: Etikett) -> ScanAntwort:
+def _bindung_verleih(db: Session, scan: ScannerRead, etikett: Etikett) -> Ergebnis:
     if etikett.position_id is None:
-        return _antwort(False, "Etikett ohne Materialzeile", "verleih")
+        return _antwort(False, "Etikett ohne Materialzeile", "verleih"), None
     verleih = crud_saisonverleih.get_saisonverleih(db, etikett.id)
     material = next((m for m in verleih.Material if m.ID == etikett.position_id), None) if verleih else None
     if material is None:
-        return _antwort(False, f"Material {etikett.position_id} nicht im Verleih {etikett.id} gefunden", "verleih")
+        return _antwort(False, f"Material {etikett.position_id} nicht im Verleih {etikett.id} gefunden", "verleih"), None
     kunde = verleih.Kunde
     name = ", ".join(teil for teil in (kunde.Nachname, kunde.Vorname) if teil) if kunde else ""
     # Gespeichert (und ggf. die Abhol-Mail gesendet) wird erst im Center nach dem Countdown
-    await scanner_gui_manager.sende_data_broadcast(ScannerWebSocketMessage(
+    meldung = ScannerWebSocketMessage(
         message="Scan abgeschlossen",
         success=True,
         scannername=scan.name,
@@ -101,21 +103,25 @@ async def _bindung_verleih(db: Session, scan: ScannerRead, etikett: Etikett) -> 
         material_id=material.ID,
         verleih_name=verleih.Name,
         kunde=name or None,
-    ))
+    )
     if material.BindungGeprueft:
-        return _antwort(True, "Bindung war bereits geprüft", "verleih")
-    return _antwort(True, f"Bindung von Material {material.ID} im Verleih {verleih.Name} an das Center gesendet", "verleih")
+        return _antwort(True, "Bindung war bereits geprüft", "verleih"), meldung
+    return _antwort(True, f"Bindung von Material {material.ID} im Verleih {verleih.Name} an das Center gesendet", "verleih"), meldung
 
 
-async def scan_auswerten(db: Session, scan: ScannerRead) -> ScanAntwort:
+def scan_auswerten(db: Session, scan: ScannerRead) -> Ergebnis:
+    """
+    Fragt die Datenbank ab und läuft deshalb im Threadpool. Die Meldung an das Center sendet die Route,
+    weil die WebSockets nur in der Event-Loop benutzt werden dürfen.
+    """
     if scan.trigger == TriggerStatus.bearbeitung:
         # Noch ohne Funktion
-        return ScanAntwort(success=True, message="Scan empfangen")
+        return ScanAntwort(success=True, message="Scan empfangen"), None
     etikett = etikett_lesen(scan.code)
     if etikett is None:
-        return _antwort(False, f"Unbekanntes Etikett: {scan.code}")
+        return _antwort(False, f"Unbekanntes Etikett: {scan.code}"), None
     if scan.trigger == TriggerStatus.fertig:
-        return await _fertigstellen(db, scan, etikett)
+        return _fertigstellen(db, scan, etikett)
     if etikett.art == "service":
-        return await _bindung_service(db, scan, etikett)
-    return await _bindung_verleih(db, scan, etikett)
+        return _bindung_service(db, scan, etikett)
+    return _bindung_verleih(db, scan, etikett)

@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
 from app.core.zugriff import ANONYM, Zugriff, angemeldet, darf_anonym_lesen, geraet_oder_angemeldet, recht, zugriff_aus_ticket
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
 from app.api.v1.health import health_antwort
@@ -26,7 +27,11 @@ async def scan(scanner_data: ScannerRead, db: Session = Depends(get_db),
     """
     scanner_register.melden(ScannerMeldung(name=scanner_data.name, modus=scanner_data.trigger),
                             schluessel=zugriff.schluessel.name if zugriff.schluessel else None)
-    return await scan_auswerten(db, scanner_data)
+    # async wegen des Broadcasts: alles mit Datenbank muss in den Threadpool, sonst blockiert es die ganze API
+    antwort, meldung = await run_in_threadpool(scan_auswerten, db, scanner_data)
+    if meldung is not None:
+        await scanner_manager.sende_data_broadcast(meldung)
+    return antwort
 
 
 @router.post("/melden", response_model=MeldenAntwort, response_model_exclude_none=True, responses={503: {"model": HealthAntwort}})

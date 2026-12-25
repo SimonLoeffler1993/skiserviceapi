@@ -15,7 +15,7 @@ router = APIRouter(
 )
 
 @router.get("/getname", response_model=list[OrtOut], dependencies=[Depends(geraet_oder_angemeldet("terminal"))])
-async def getName(plz: str, db: Session = Depends(get_db)):
+def getName(plz: str, db: Session = Depends(get_db)):
     if not plz:
         raise HTTPException(status_code=400, detail="Plz is required")
     return crud_ort.get_orte(db, plz)

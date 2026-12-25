@@ -13,6 +13,7 @@ from app.schemas.skiservice import AuftragCreateSchema, AuftragUpdateSchema, Ski
 from app.services import einstellungen
 from app.services import ereignisse
 from app.crud.bindungsdaten import setze_bindungsdaten
+from app.db.sperre import sperre
 
 def getSkiserviceAuftrag(db: Session, skiservice_auftrag_id: int, mitski: bool = True):
     if mitski:
@@ -47,7 +48,24 @@ def setzeSkiFertig(db: Session, skiservice_auftrag_id: int, ski_ids: list[int]):
     db.refresh(auftrag)
     return auftrag, alleFertig
 
+def reserviere_benachrichtigung(db: Session, auftrag_id: int) -> bool:
+    """
+    Setzt den Auftrag vor dem Senden der Mail auf benachrichtigt. False, wenn er es schon ist: dann sendet
+    gerade eine andere Anfrage. Schlägt das Senden fehl, mit setzeBenachrichtigt(…, False) zurücknehmen.
+    """
+    db.rollback()  # neue Transaktion, siehe sperre()
+    sperre(db, Auftrag.id, [auftrag_id])
+    auftrag = db.get(Auftrag, auftrag_id)
+    if auftrag is None or (auftrag.benachrichtigt or "").lower() != "nein":
+        db.rollback()
+        return False
+    auftrag.benachrichtigt = "Ja"
+    db.commit()
+    return True
+
 def setzeBenachrichtigt(db: Session, skiservice_auftrag_id: int, benachrichtigt: bool = True):
+    db.rollback()  # neue Transaktion: seit der letzten Abfrage lief evtl. minutenlang der Mailversand
+    sperre(db, Auftrag.id, [skiservice_auftrag_id])
     auftrag = db.query(Auftrag).filter(Auftrag.id == skiservice_auftrag_id).first()
     if not auftrag:
         return False
