@@ -18,8 +18,8 @@ from app.models.saison import Saison
 from app.db.sperre import sperre, sperre_alle
 from app.crud import saison as crud_saison
 from app.crud import quittung as crud_quittung
-from app.crud.skiservice import auftrag_abgeholt_anwenden
-from app.crud.saisonverleih import status_anwenden
+from app.crud.skiservice import auftrag_abgeholt_anwenden, auftrag_ladeoptionen
+from app.crud.saisonverleih import status_anwenden, verleih_ladeoptionen
 from app.services.lexware_sync import lexware_modus, rechnung_anlegen
 from app.services.quittung import material_bezeichnung, handware_gruppe
 
@@ -52,6 +52,7 @@ class KasseService:
         auftraege = (
             self.db.query(Auftrag)
             .filter(Auftrag.bezahlt == "nein", _ohne_quittung(Auftrag.quittung_id))
+            .options(*auftrag_ladeoptionen())
             .all()
         )
         return [self._auftrag_zu_kassenartikel(a) for a in auftraege]
@@ -108,6 +109,7 @@ class KasseService:
         verleih = (
             self.db.query(SaisonVerleih)
             .filter(or_(SaisonVerleih.Bezahlt.is_(None), SaisonVerleih.Bezahlt == False), _ohne_quittung(SaisonVerleih.QuittungID))
+            .options(*verleih_ladeoptionen())
             .all()
         )
         return [self._verleih_zu_kassenartikel(a) for a in verleih]

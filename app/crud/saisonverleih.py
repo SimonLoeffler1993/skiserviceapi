@@ -1,13 +1,15 @@
 from sqlalchemy import and_, or_
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, joinedload, selectinload
 import datetime
 import logging
 from typing import Optional
 
 from app.models.saisonverleih import SkiSaisonverleihPreise, SaisonVerleih, SaisonVerleihMaterial
-from app.models.materialski import EigenSki
+from app.models.materialski import EigenSki, VerleihSkiModell
 from app.models.saison import Saison
-from app.models.materialschuh import EigenSchuh
+from app.models.materialschuh import EigenSchuh, VerleihSchuhModell
+from app.models.benutzer import Benutzer
+from app.models.kunde import SkiKunde
 from app.models.materialstock import Skistock
 from app.schemas.saisonverleih import SaisonVerleihCreate, VerleihAnlegenErgebnis, VerleihBelegung, SaisonVerleihPreisBase, SaisonVerleihPreisUpdate, SaisonVerleihUpdate, SaisonVerleihMaterialBase, SaisonVerleihMaterialUpdate
 from app.crud import saison as crud_saison
@@ -49,22 +51,33 @@ def aendere_saisonverleihpreis(db: Session, preis_id: int, daten: SaisonVerleihP
     db.refresh(preis)
     return preis
 
+def verleih_ladeoptionen() -> list:
+    """Alles für SaisonVerleihRead gesammelt laden, sonst kommen je Materialzeile bis zu acht einzelne Abfragen dazu."""
+    ski_modell = joinedload(SaisonVerleihMaterial.Ski).joinedload(EigenSki.Modell)
+    return [
+        joinedload(SaisonVerleih.Kunde).joinedload(SkiKunde.Ort),
+        joinedload(SaisonVerleih.Saison),
+        selectinload(SaisonVerleih.Material).options(
+            ski_modell.joinedload(VerleihSkiModell.Art),
+            ski_modell.joinedload(VerleihSkiModell.Hersteller),
+            joinedload(SaisonVerleihMaterial.Schuh).joinedload(EigenSchuh.Modell).joinedload(VerleihSchuhModell.Hersteller),
+            joinedload(SaisonVerleihMaterial.Stock),
+            selectinload(SaisonVerleihMaterial.bindungsdaten),
+        ),
+        # Nur der Anzeigename wird gebraucht, nicht die Gruppen des Benutzers
+        joinedload(SaisonVerleih.AngelegtVon).lazyload(Benutzer.mitgliedschaften),
+        joinedload(SaisonVerleih.GeaendertVon).lazyload(Benutzer.mitgliedschaften),
+    ]
+
 def get_saisonverleih(db: Session, saisonverleih_id: int):
-    return db.query(SaisonVerleih).filter(SaisonVerleih.ID == saisonverleih_id).first()
+    return db.query(SaisonVerleih).filter(SaisonVerleih.ID == saisonverleih_id).options(*verleih_ladeoptionen()).first()
 
 def verleihe_kunde(db: Session, kunde_id: int) -> list[SaisonVerleih]:
     """Alle Verleihe eines Kunden (Saison und Tag) über alle Saisons, neueste zuerst."""
-    material = selectinload(SaisonVerleih.Material)
     return (
         db.query(SaisonVerleih)
         .filter(SaisonVerleih.Kunde_ID == kunde_id)
-        .options(
-            selectinload(SaisonVerleih.Saison),
-            material.selectinload(SaisonVerleihMaterial.Ski),
-            material.selectinload(SaisonVerleihMaterial.Schuh),
-            material.selectinload(SaisonVerleihMaterial.Stock),
-            material.selectinload(SaisonVerleihMaterial.bindungsdaten),
-        )
+        .options(*verleih_ladeoptionen())
         .order_by(SaisonVerleih.ID.desc())
         .all()
     )
@@ -88,7 +101,7 @@ def get_saisonverleih_liste(
         if SkiSaison is not None:
             saisonID = SkiSaison.ID
 
-    query = db.query(SaisonVerleih).filter(SaisonVerleih.Saison_ID == saisonID)
+    query = db.query(SaisonVerleih).filter(SaisonVerleih.Saison_ID == saisonID).options(*verleih_ladeoptionen())
     if art is not None:
         query = query.filter(SaisonVerleih.Art == art)
     if suche and suche.strip():

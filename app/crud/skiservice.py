@@ -1,10 +1,12 @@
 from datetime import datetime, date
 from typing import Optional
 
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy import update, desc, func, or_
 from sqlalchemy.engine import CursorResult
 
+from app.models.benutzer import Benutzer
+from app.models.kunde import SkiKunde
 from app.models.skiservice import Auftrag, Ski, AuftragNummer
 from app.models.skiservicepreise import SkiServicePreise
 from app.crud import saison as crud_saison
@@ -15,9 +17,19 @@ from app.services import ereignisse
 from app.crud.bindungsdaten import setze_bindungsdaten
 from app.db.sperre import sperre
 
+def auftrag_ladeoptionen() -> list:
+    """Alles für AuftragSchema gesammelt laden, sonst kommen je Auftrag und Ski mehrere einzelne Abfragen dazu."""
+    return [
+        joinedload(Auftrag.kunde).joinedload(SkiKunde.Ort),
+        selectinload(Auftrag.skis).options(joinedload(Ski.dienstleistung), selectinload(Ski.bindungsdaten)),
+        # Nur der Anzeigename wird gebraucht, nicht die Gruppen des Benutzers
+        joinedload(Auftrag.angelegt_von_benutzer).lazyload(Benutzer.mitgliedschaften),
+        joinedload(Auftrag.geaendert_von_benutzer).lazyload(Benutzer.mitgliedschaften),
+    ]
+
 def getSkiserviceAuftrag(db: Session, skiservice_auftrag_id: int, mitski: bool = True):
     if mitski:
-        return db.query(Auftrag).filter(Auftrag.id == skiservice_auftrag_id).options(selectinload(Auftrag.skis)).first()
+        return db.query(Auftrag).filter(Auftrag.id == skiservice_auftrag_id).options(*auftrag_ladeoptionen()).first()
     return db.query(Auftrag).filter(Auftrag.id == skiservice_auftrag_id).first()
 
 def setzeSkiFertig(db: Session, skiservice_auftrag_id: int, ski_ids: list[int]):
@@ -159,7 +171,7 @@ def auftraege_kunde(db: Session, kunde_id: int) -> list[Auftrag]:
     return (
         db.query(Auftrag)
         .filter(Auftrag.kunden_id == kunde_id)
-        .options(selectinload(Auftrag.skis).selectinload(Ski.bindungsdaten))
+        .options(*auftrag_ladeoptionen())
         .order_by(desc(Auftrag.id))
         .all()
     )
@@ -183,7 +195,8 @@ def get_skiservice_liste(
         if SkiSaison is not None:
             saisonID = SkiSaison.ID
 
-    query = db.query(Auftrag).filter(Auftrag.zu == saisonID)
+    # ZU ist eine Textspalte: mit einer Zahl verglichen könnte kein Index benutzt werden
+    query = db.query(Auftrag).filter(Auftrag.zu == str(saisonID)).options(*auftrag_ladeoptionen())
     if suche and suche.strip():
         query = query.join(Auftrag.kunde).filter(*kunde_name_bedingungen(suche))
 
