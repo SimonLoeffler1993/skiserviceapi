@@ -4,6 +4,7 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 from app.crud import saisonverleih as crud_saisonverleih
+from app.models.saisonverleih import SaisonVerleih
 from app.schemas.mailstatus import MailStatus
 from app.schemas.saisonverleih import SaisonVerleihRead
 from app.utils.mail import sendeVerleihMail
@@ -11,8 +12,9 @@ from app.utils.mail import sendeVerleihMail
 
 def status_vor_aenderung(db: Session, saisonverleih_id: int) -> Optional[str]:
     """Status vor einer Änderung, um einen Verleih in Vorbereitung von einem Rücksetzen zu unterscheiden."""
-    verleih = crud_saisonverleih.get_saisonverleih(db, saisonverleih_id)
-    return verleih.Status if verleih else None
+    # Gleich sperren und nur die Spalte lesen: ein normales SELECT vor der Sperre in den crud-Funktionen
+    # würde einen veralteten Stand festlegen (siehe app/db/sperre.py)
+    return db.query(SaisonVerleih.Status).filter(SaisonVerleih.ID == saisonverleih_id).with_for_update().scalar()
 
 
 def abhol_mail_mit_status(db: Session, verleih, status_vorher: Optional[str]) -> tuple[object, MailStatus]:
@@ -34,9 +36,14 @@ def abhol_mail_mit_status(db: Session, verleih, status_vorher: Optional[str]) ->
     # Ohne Adresse ist nichts fehlgeschlagen, das Center zeigt dafür einen eigenen Hinweis
     if not verleih.Kunde or not verleih.Kunde.Email:
         return verleih, None
-    if not sendeVerleihMail(SaisonVerleihRead.model_validate(verleih), "abholung"):
-        return verleih, "fehlgeschlagen"
-    return crud_saisonverleih.setze_benachrichtigt(db, verleih.ID, "abholung"), "gesendet"
+    # Vor dem Senden vormerken: prüfen zwei Tablets gleichzeitig, geht nur eine Mail raus
+    verleih_id = verleih.ID
+    vorgemerkt = crud_saisonverleih.setze_benachrichtigt(db, verleih_id, "abholung", nur_wenn="nein")
+    if vorgemerkt is None:
+        return crud_saisonverleih.get_saisonverleih(db, verleih_id), None
+    if not sendeVerleihMail(SaisonVerleihRead.model_validate(vorgemerkt), "abholung"):
+        return crud_saisonverleih.setze_benachrichtigt(db, verleih_id, "nein"), "fehlgeschlagen"
+    return vorgemerkt, "gesendet"
 
 
 def abhol_mail_nach_wechsel(db: Session, verleih, status_vorher: Optional[str]):

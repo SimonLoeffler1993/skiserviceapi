@@ -10,6 +10,7 @@ from app.core.zugriff import aktueller_benutzer_id
 from app.services import ereignisse
 
 from app.crud import quittung as crud_quittung
+from app.db.sperre import sperre
 from app.models.handware import Handware
 from app.models.quittung import Quittung
 from app.models.saisonverleih import SaisonVerleih
@@ -192,6 +193,7 @@ def auftrag_bezahlt_setzen(
     Setzt einen Auftrag von Hand auf (nicht) bezahlt, auf Wunsch mit seiner Quittung und deren Positionen.
     Mit quittung_entfernen wird er bei "nicht bezahlt" stattdessen allein von der Quittung genommen.
     """
+    sperre(db, Auftrag.id, [auftrag_id])
     auftrag = db.get(Auftrag, auftrag_id)
     if auftrag is None:
         return None
@@ -226,6 +228,7 @@ def verleih_bezahlt_setzen(
     Setzt einen Verleih von Hand auf (nicht) bezahlt, auf Wunsch mit seiner Quittung und deren Positionen.
     Mit quittung_entfernen wird er bei "nicht bezahlt" stattdessen allein von der Quittung genommen.
     """
+    sperre(db, SaisonVerleih.ID, [verleih_id])
     verleih = db.get(SaisonVerleih, verleih_id)
     if verleih is None:
         return None

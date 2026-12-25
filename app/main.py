@@ -2,7 +2,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
-from sqlalchemy.exc import DataError
+from sqlalchemy.exc import DataError, OperationalError
 from fastapi import Depends
 import logging
 from contextlib import asynccontextmanager
@@ -99,6 +99,20 @@ async def zu_lange_eingabe(request: Request, fehler: DataError):
     """
     logger.warning("Ungültige Eingabe für die Datenbank bei %s %s: %s", request.method, request.url.path, fehler.orig)
     return JSONResponse(status_code=422, content={"detail": "Eine Eingabe ist zu lang oder ungültig."})
+
+
+# 1020: Zeile seit dem Lesen geändert (MariaDB ab 11.6), 1205: Sperre abgelaufen, 1213: Deadlock
+_GLEICHZEITIG_GEAENDERT = {1020, 1205, 1213}
+
+
+@app.exception_handler(OperationalError)
+async def gleichzeitig_geaendert(request: Request, fehler: OperationalError):
+    """Sicherheitsnetz: zwei Anfragen haben dasselbe geändert. Gespeichert ist nichts, ein neuer Versuch genügt."""
+    code = fehler.orig.args[0] if fehler.orig is not None and fehler.orig.args else None
+    if code not in _GLEICHZEITIG_GEAENDERT:
+        raise fehler
+    logger.warning("Gleichzeitige Änderung bei %s %s: %s", request.method, request.url.path, fehler.orig)
+    return JSONResponse(status_code=409, content={"detail": "Der Eintrag wurde gerade geändert. Bitte erneut versuchen."})
 
 
 # Vor CORS eintragen: CORS liegt dann außen und auch die 503 bei Überlast trägt seine Header

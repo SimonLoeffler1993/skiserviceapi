@@ -25,6 +25,7 @@ from app.crud.saisonverleih import status_anwenden
 from app.crud.skiservice import auftrag_abgeholt_anwenden
 from app.models.saisonverleih import SaisonVerleih, SkiSaisonverleihPreise
 from app.models.skiservice import Auftrag
+from app.db.sperre import sperre
 from app.core.zugriff import aktueller_benutzer
 from app.schemas.posconnector import PosAufloesung, PosPosition, PosUebergabe
 from app.services import einstellungen, ereignisse, posconnectorregistrierung
@@ -216,6 +217,7 @@ def uebergeben(db: Session, daten: PosUebergabe, connector: str = "", rueckmeldu
     absender = {"benutzer_id": auftrag.benutzer_id, "benutzer_name": auftrag.benutzer_name} if auftrag else {}
 
     if daten.art == "service":
+        sperre(db, Auftrag.id, [daten.vorgang_id])
         service = crud_skiservice.getSkiserviceAuftrag(db, daten.vorgang_id)
         if service is None:
             raise VorgangNichtGefunden(f"Auftrag {daten.vorgang_id} nicht gefunden")
@@ -228,6 +230,7 @@ def uebergeben(db: Session, daten: PosUebergabe, connector: str = "", rueckmeldu
             ereignisse.erfasse(db, "auftrag_abgeholt", text="Fremdkasse", **bezug)
             schritte.append("abgeholt")
     else:
+        sperre(db, SaisonVerleih.ID, [daten.vorgang_id])
         verleih = crud_saisonverleih.get_saisonverleih(db, daten.vorgang_id)
         if verleih is None:
             raise VorgangNichtGefunden(f"Verleih {daten.vorgang_id} nicht gefunden")

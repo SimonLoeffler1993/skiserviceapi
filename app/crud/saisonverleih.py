@@ -6,12 +6,14 @@ from typing import Optional
 
 from app.models.saisonverleih import SkiSaisonverleihPreise, SaisonVerleih, SaisonVerleihMaterial
 from app.models.materialski import EigenSki
+from app.models.saison import Saison
 from app.models.materialschuh import EigenSchuh
 from app.models.materialstock import Skistock
 from app.schemas.saisonverleih import SaisonVerleihCreate, VerleihAnlegenErgebnis, VerleihBelegung, SaisonVerleihPreisBase, SaisonVerleihPreisUpdate, SaisonVerleihUpdate, SaisonVerleihMaterialBase, SaisonVerleihMaterialUpdate
 from app.crud import saison as crud_saison
 from app.crud.kunde import kunde_name_bedingungen
 from app.utils.skiEttiket import SkiEttiket
+from app.db.sperre import sperre, sperre_alle
 from app.services import einstellungen
 from app.services import ereignisse
 from app.crud.bindungsdaten import bindung_werte, setze_bindungsdaten
@@ -245,11 +247,15 @@ def create_saisonverleih(db: Session, saisonverleih: SaisonVerleihCreate) -> Ver
     printNamen = []
 
     try:
+        # Zuerst sperren: Nummer und Prüfung, ob Ski und Schuh frei sind, laufen dadurch nacheinander.
+        # Sonst könnten zwei gleichzeitige Anfragen denselben Ski verleihen
+        sperre_alle(db, Saison.ID)
         if saisonverleih.Saison_ID is not None:
             Saison_ID = saisonverleih.Saison_ID
         else:
             SkiSaison = crud_saison.get_AktuelleSaison(db)
             if SkiSaison is None:
+                db.rollback()
                 return VerleihAnlegenErgebnis(success=False, error="Keine aktuelle Saison vorhanden.")
             Saison_ID = SkiSaison.ID
 
@@ -277,6 +283,7 @@ def create_saisonverleih(db: Session, saisonverleih: SaisonVerleihCreate) -> Ver
         for material in saisonverleih.Material:
             fehler = material_nicht_verfuegbar(db, material.skinr or None, material.schuhnr or None, material.stockbez_ID)
             if fehler:
+                db.rollback()
                 return VerleihAnlegenErgebnis(success=False, error=fehler)
 
         # Prüfen, ob Ski oder Schuh schon verliehen sind, außer bewusst übernommen
@@ -288,6 +295,7 @@ def create_saisonverleih(db: Session, saisonverleih: SaisonVerleihCreate) -> Ver
                 material.skinr or None, material.schuhnr or None,
             )
             if fehler:
+                db.rollback()
                 return VerleihAnlegenErgebnis(success=False, error=fehler)
 
         for material in saisonverleih.Material:
@@ -361,6 +369,7 @@ def setze_status(db: Session, saisonverleih_id: int, status: str):
     """
     Setzt den Status (vorbereitung, vorbereitet, unterwegs, zurueck), auch rückwärts zum Korrigieren.
     """
+    sperre(db, SaisonVerleih.ID, [saisonverleih_id])
     if status not in ("vorbereitung", "vorbereitet", "unterwegs", "zurueck"):
         raise ValueError(f"Unbekannter Status: {status}")
     saisonverleih = get_saisonverleih(db, saisonverleih_id)
@@ -375,14 +384,19 @@ def setze_status(db: Session, saisonverleih_id: int, status: str):
     db.refresh(saisonverleih)
     return saisonverleih
 
-def setze_benachrichtigt(db: Session, saisonverleih_id: int, wert: str):
+def setze_benachrichtigt(db: Session, saisonverleih_id: int, wert: str, nur_wenn: Optional[str] = None):
     """
     Setzt die Benachrichtigung (nein, abholung, rueckgabe), mit Datum. "nein" nimmt sie zurück.
+    nur_wenn: nur ändern, solange noch dieser Wert gesetzt ist, sonst None.
     """
     if wert not in ("nein", "abholung", "rueckgabe"):
         raise ValueError(f"Unbekannte Benachrichtigung: {wert}")
+    db.rollback()  # neue Transaktion: seit der letzten Abfrage lief evtl. der Mailversand
+    sperre(db, SaisonVerleih.ID, [saisonverleih_id])
     saisonverleih = get_saisonverleih(db, saisonverleih_id)
     if not saisonverleih:
+        return None
+    if nur_wenn is not None and saisonverleih.Benachrichtigt != nur_wenn:
         return None
     saisonverleih.Benachrichtigt = wert
     saisonverleih.Benachrichtigt_Am = None if wert == "nein" else datetime.date.today()
@@ -394,6 +408,7 @@ def set_Saisonverleih_Zurueck(db: Session, saisonverleih_id: int, zurueck: bool 
     return setze_status(db, saisonverleih_id, "zurueck" if zurueck else "unterwegs") is not None
 
 def set_Saisonverleih_Quittung(db: Session, saisonverleih_id: int, quittung_id: int):
+    sperre(db, SaisonVerleih.ID, [saisonverleih_id])
     saisonverleih = get_saisonverleih(db, saisonverleih_id)
     if not saisonverleih:
         return False
@@ -414,6 +429,7 @@ def _pruefe_nicht_bezahlt(saisonverleih: SaisonVerleih):
 
 
 def aendere_saisonverleih(db: Session, saisonverleih_id: int, daten: SaisonVerleihUpdate):
+    sperre(db, SaisonVerleih.ID, [saisonverleih_id])
     saisonverleih = get_saisonverleih(db, saisonverleih_id)
     if saisonverleih is None:
         return None
@@ -465,6 +481,9 @@ def _material_werte(material) -> dict:
 
 
 def fuege_material_hinzu(db: Session, saisonverleih_id: int, material: SaisonVerleihMaterialBase):
+    sperre(db, SaisonVerleih.ID, [saisonverleih_id])
+    # Wie beim Anlegen: nur einer prüft gleichzeitig, ob das Material frei ist
+    sperre_alle(db, Saison.ID)
     saisonverleih = get_saisonverleih(db, saisonverleih_id)
     if saisonverleih is None:
         return None
@@ -492,6 +511,9 @@ def fuege_material_hinzu(db: Session, saisonverleih_id: int, material: SaisonVer
 
 
 def aendere_material(db: Session, saisonverleih_id: int, material_id: int, daten: SaisonVerleihMaterialUpdate):
+    sperre(db, SaisonVerleih.ID, [saisonverleih_id])
+    # Wie beim Anlegen: nur einer prüft gleichzeitig, ob das Material frei ist
+    sperre_alle(db, Saison.ID)
     saisonverleih = get_saisonverleih(db, saisonverleih_id)
     if saisonverleih is None:
         return None
@@ -574,6 +596,7 @@ def pruefe_bindungen(db: Session, saisonverleih_id: int, material_ids: Optional[
     Markiert die Bindung der Materialzeilen als geprüft, ohne Angabe alle.
     Auch nach dem Bezahlen erlaubt. Sind danach alle geprüft, wird der Verleih "vorbereitet".
     """
+    sperre(db, SaisonVerleih.ID, [saisonverleih_id])
     saisonverleih = get_saisonverleih(db, saisonverleih_id)
     if saisonverleih is None:
         return None
@@ -593,6 +616,7 @@ def pruefe_bindungen(db: Session, saisonverleih_id: int, material_ids: Optional[
 
 
 def entferne_material(db: Session, saisonverleih_id: int, material_id: int):
+    sperre(db, SaisonVerleih.ID, [saisonverleih_id])
     saisonverleih = get_saisonverleih(db, saisonverleih_id)
     if saisonverleih is None:
         return None
@@ -610,6 +634,7 @@ def entferne_material(db: Session, saisonverleih_id: int, material_id: int):
 
 
 def loesche_saisonverleih(db: Session, saisonverleih_id: int) -> bool:
+    sperre(db, SaisonVerleih.ID, [saisonverleih_id])
     saisonverleih = get_saisonverleih(db, saisonverleih_id)
     if saisonverleih is None:
         return False

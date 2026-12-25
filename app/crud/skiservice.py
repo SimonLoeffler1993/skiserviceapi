@@ -21,6 +21,7 @@ def getSkiserviceAuftrag(db: Session, skiservice_auftrag_id: int, mitski: bool =
     return db.query(Auftrag).filter(Auftrag.id == skiservice_auftrag_id).first()
 
 def setzeSkiFertig(db: Session, skiservice_auftrag_id: int, ski_ids: list[int]):
+    sperre(db, Auftrag.id, [skiservice_auftrag_id])
     auftrag = db.query(Auftrag).filter(Auftrag.id == skiservice_auftrag_id).options(selectinload(Auftrag.skis)).first()
     if not auftrag:
         return None, False
@@ -126,10 +127,13 @@ def createSkiserviceAuftrag(db: Session, auftrag_data: AuftragCreateSchema):
 
 def setzeBindungGeprueft(db: Session, ski_ids: list[int]) -> list[int]:
     """Markiert die Bindungen als geprüft. Gibt die IDs der betroffenen Aufträge zurück, leer = keine Ski gefunden."""
-    skis = db.query(Ski).filter(Ski.id.in_(ski_ids)).all()
-
-    if not skis:
+    betroffen = [a for a, in db.query(Ski.auftrag_id).filter(Ski.id.in_(ski_ids)).distinct()]
+    if not betroffen:
         return []
+    # Neue Transaktion, damit die Sperre deren erste Abfrage ist (siehe sperre())
+    db.rollback()
+    sperre(db, Auftrag.id, betroffen)
+    skis = db.query(Ski).filter(Ski.id.in_(ski_ids)).all()
 
     for ski in skis:
         if not ski.bindung_status:
@@ -327,6 +331,7 @@ def auftrag_abgeholt_anwenden(auftrag: Auftrag, abgeholt: bool):
 
 def setzeAbgeholt(db: Session, auftrag_id: int, abgeholt: bool):
     """Auch bei bezahlten Aufträgen erlaubt: abgeholt wird oft erst nach dem Bezahlen."""
+    sperre(db, Auftrag.id, [auftrag_id])
     auftrag = getSkiserviceAuftrag(db, auftrag_id)
     if auftrag is None:
         return None
@@ -341,6 +346,7 @@ def setzeAbgeholt(db: Session, auftrag_id: int, abgeholt: bool):
 
 
 def aendereAuftrag(db: Session, auftrag_id: int, daten: AuftragUpdateSchema):
+    sperre(db, Auftrag.id, [auftrag_id])
     auftrag = getSkiserviceAuftrag(db, auftrag_id)
     if auftrag is None:
         return None
@@ -362,6 +368,7 @@ def aendereAuftrag(db: Session, auftrag_id: int, daten: AuftragUpdateSchema):
 
 
 def fuegeSkiHinzu(db: Session, auftrag_id: int, ski_daten: SkiCreateSchema):
+    sperre(db, Auftrag.id, [auftrag_id])
     auftrag = getSkiserviceAuftrag(db, auftrag_id)
     if auftrag is None:
         return None
@@ -392,6 +399,7 @@ def fuegeSkiHinzu(db: Session, auftrag_id: int, ski_daten: SkiCreateSchema):
 
 
 def aendereSki(db: Session, auftrag_id: int, ski_id: int, daten: SkiUpdateSchema):
+    sperre(db, Auftrag.id, [auftrag_id])
     auftrag = getSkiserviceAuftrag(db, auftrag_id)
     if auftrag is None:
         return None
@@ -440,6 +448,7 @@ def aendereSki(db: Session, auftrag_id: int, ski_id: int, daten: SkiUpdateSchema
 
 
 def entferneSki(db: Session, auftrag_id: int, ski_id: int):
+    sperre(db, Auftrag.id, [auftrag_id])
     auftrag = getSkiserviceAuftrag(db, auftrag_id)
     if auftrag is None:
         return None
@@ -459,6 +468,7 @@ def entferneSki(db: Session, auftrag_id: int, ski_id: int):
 
 
 def loescheAuftrag(db: Session, auftrag_id: int) -> bool:
+    sperre(db, Auftrag.id, [auftrag_id])
     auftrag = getSkiserviceAuftrag(db, auftrag_id)
     if auftrag is None:
         return False

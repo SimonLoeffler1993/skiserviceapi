@@ -3,6 +3,7 @@ from typing import Literal
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.db.sperre import sperre_alle
 from app.models.skiservice import Ski
 from app.models.skiservicepreise import SkiServicePreise
 from app.schemas.skiservicepreise import SkiServicePreiseBase, SkiServicePreisUpdate, SkiServicePreisVerwendung
@@ -40,6 +41,7 @@ def _kein_service_frei(db: Session, ausser_id: int | None = None) -> None:
 
 
 def create_ski_service_preis(db: Session, preis_data: SkiServicePreiseBase):
+    sperre_alle(db, SkiServicePreise.id)
     if preis_data.kein_service and preis_data.bindung:
         raise KeinServiceKonflikt(KEIN_SERVICE_BINDUNG)
     if preis_data.kein_service:
@@ -62,6 +64,7 @@ class LeistungArchiviert(Exception):
 
 
 def setze_bindungsservice(db: Session, bindungsserviceid: int):
+    sperre_alle(db, SkiServicePreise.id)
     kandidat = db.get(SkiServicePreise, bindungsserviceid)
     if kandidat is not None and kandidat.Archiviert:
         raise LeistungArchiviert("Ein archivierter Service kann nicht Bindungsservice werden. Erst wiederherstellen.")
@@ -97,6 +100,7 @@ def aendere_ski_service_preis(db: Session, preis_id: int, daten: SkiServicePreis
     Ändert Name, Preis, Artikelnummer der Fremdkasse und/oder „Kein Service“.
     Bestehende Skis behalten ihre Kopie von Name und Preis.
     """
+    sperre_alle(db, SkiServicePreise.id)
     preis = hole_ski_service_preis(db, preis_id)
     if not preis:
         return None
@@ -133,6 +137,7 @@ def loesche_ski_service_preis(db: Session, preis_id: int) -> Literal["nicht_gefu
     und damit z.B. die Artikelnummer der Fremdkasse): dann bleibt nur Archivieren.
     Der aktuelle Bindungsservice bleibt, sonst fehlt der Bindungspreis.
     """
+    sperre_alle(db, SkiServicePreise.id)
     preis = hole_ski_service_preis(db, preis_id)
     if not preis:
         return "nicht_gefunden"
@@ -151,6 +156,7 @@ def setze_archiviert(db: Session, preis_id: int, archiviert: bool) -> SkiService
     Archivieren oder wiederherstellen. Der aktuelle Bindungsservice kann nicht archiviert werden,
     eine Leistung mit „Kein Service“ nur wiederhergestellt werden, wenn keine andere aktive ihn hat.
     """
+    sperre_alle(db, SkiServicePreise.id)
     preis = hole_ski_service_preis(db, preis_id)
     if not preis:
         return "nicht_gefunden"
