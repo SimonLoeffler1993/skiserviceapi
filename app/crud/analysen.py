@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.models.analyse import Analyse
 from app.models.kunde import SkiKunde
 from app.models.materialski import EigenSki, SkiArt, VerleihSkiHersteller, VerleihSkiModell
+from app.models.materialskiservice import VerleihSkiService
 from app.models.ort import Ort
 from app.models.quittung import Quittung, QuittungArtikel
 from app.models.saison import Saison
@@ -30,6 +31,8 @@ def service_zeilen(db: Session, saison_ids: list[int] | None) -> list:
     abfrage = (
         db.query(Ski.id.label("ski_id"), Ski.service, Ski.preis, Ski.bindung_check, Ski.bindung_preis, SkiServicePreise.Service.label("leistung"),
                  SkiServicePreise.KeinService, Auftrag.id.label("auftrag_id"), Auftrag.zu, Auftrag.start_date, Auftrag.wie,
+                 Ski.status, Ski.fertig_date, Ski.bindung_status, Ski.gepueft,
+                 Auftrag.fertig_date.label("auftrag_fertig"), Auftrag.abgeholt_am,
                  Auftrag.bezahlt, Auftrag.bezahlt_fremdkasse, Quittung.ID.label("quittung_id"), *_ZAHLUNG, *_KUNDE)
         .join(Ski.auftrag)
         .outerjoin(SkiServicePreise, SkiServicePreise.id == Ski.dienstleistung_id)
@@ -64,6 +67,19 @@ def verleih_zeilen(db: Session, saison_ids: list[int] | None) -> list:
     if saison_ids is not None:
         abfrage = abfrage.filter(SaisonVerleih.Saison_ID.in_(saison_ids))
     return abfrage.all()
+
+
+def leihski_service_zeilen(db: Session) -> list:
+    """Services an eigenen Leihski. Sie gehören zu keiner Saison, die ergibt sich erst aus dem Datum."""
+    return (
+        db.query(VerleihSkiService.ID, VerleihSkiService.Datum, VerleihSkiService.Bezeichnung, SkiArt.Art.label("skiart"),
+                 VerleihSkiHersteller.Name.label("hersteller"), VerleihSkiModell.Modell.label("modell"))
+        .join(EigenSki, EigenSki.ID == VerleihSkiService.EigenSki_ID)
+        .outerjoin(VerleihSkiModell, VerleihSkiModell.ID == EigenSki.Modell_ID)
+        .outerjoin(SkiArt, SkiArt.ID == VerleihSkiModell.Art_ID)
+        .outerjoin(VerleihSkiHersteller, VerleihSkiHersteller.ID == VerleihSkiModell.Hersteller_ID)
+        .all()
+    )
 
 
 def handware_zeilen(db: Session, saison_ids: list[int] | None) -> list:

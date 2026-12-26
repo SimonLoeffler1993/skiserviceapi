@@ -20,6 +20,7 @@ class Feld(StrEnum):
     status = "status"
     bezahlstatus = "bezahlstatus"
     zahlungsart = "zahlungsart"
+    dauer = "dauer"
     skiart = "skiart"
     hersteller = "hersteller"
     modell = "modell"
@@ -30,14 +31,19 @@ class Feld(StrEnum):
 
 
 class Kennzahl(StrEnum):
+    """Die Schlüssel stehen in gespeicherten Auswertungen, Titel in services/analysen.py: KENNZAHLEN."""
     umsatz = "umsatz"
+    # Services
     positionen = "positionen"
+    # Aufträge im Skiservice
     vorgaenge = "vorgaenge"
+    verleihe = "verleihe"
     kunden = "kunden"
     durchschnitt = "durchschnitt"
     je_position = "je_position"
     ski = "ski"
     ski_je_auftrag = "ski_je_auftrag"
+    tage_bis_fertig = "tage_bis_fertig"
 
 
 class FeldInfo(BaseModel):
@@ -75,6 +81,8 @@ class PivotAnfrage(BaseModel):
     letzte_saisons: int = Field(default=2, ge=0, le=50)
     # Vorsaisons nur bis zum selben Kalendertag wie heute
     stichtag: bool = False
+    # Welcher Tag für Monat, Woche, Wochentag und Stichtag gilt. Unterscheidet sich nur im Skiservice
+    datum: Literal["annahme", "fertig"] = "annahme"
 
     @model_validator(mode="after")
     def _keine_doppelten(self):
@@ -111,29 +119,35 @@ class PivotErgebnis(BaseModel):
     ohne_datum: int
 
 
-class VergleichWerte(BaseModel):
-    umsatz: float = 0
-    positionen: int = 0
-    vorgaenge: int = 0
-    kunden: int = 0
-    # Verschiedene Ski und Aufträge, nur Skiservice
-    ski: int = 0
-    auftraege: int = 0
-    durchschnitt: Optional[float] = None
-    je_position: Optional[float] = None
-    ski_je_auftrag: Optional[float] = None
-
-
 class ZeitraumWerte(BaseModel):
     """
-    Nur addierbare Werte: ein Vorgang hat genau einen Tag und einen Bereich und zählt deshalb in genau einem Zeitraum.
-    Durchschnitte rechnet das Center daraus.
+    Nur addierbare Werte: alles zählt in genau einem Zeitraum und einem Bereich. Durchschnitte rechnet das Center daraus.
+    Gezählt am Tag der Annahme, positionen_fertig und dauer_* am Tag der Fertigstellung.
     """
     umsatz: float = 0
+    # Services
     positionen: int = 0
+    positionen_fertig: int = 0
+    # Services, die Umsatz bringen können (ohne Leihski-Service)
+    positionen_umsatz: int = 0
+    # Aufträge und ihr Umsatz, nur Skiservice
     vorgaenge: int = 0
+    umsatz_auftraege: float = 0
+    verleihe: int = 0
+    # Verschiedene Ski, nur Skiservice
     ski: int = 0
-    auftraege: int = 0
+    # Fertige Ski und ihre Kalendertage von der Annahme bis zur Fertigstellung
+    dauer_ski: int = 0
+    dauer_tage: int = 0
+
+
+class VergleichWerte(ZeitraumWerte):
+    kunden: int = 0
+    # Angenommen, aber (am Stichtag) noch nicht fertig
+    offen: int = 0
+    dauer_max: Optional[int] = None
+    # Ski je Dauer in der Reihenfolge von SaisonVergleich.dauer_stufen
+    dauer_stufen: list[int]
 
 
 class BereichWerte(ZeitraumWerte):
@@ -165,6 +179,7 @@ class VergleichZeile(BaseModel):
 
 
 class SaisonVergleich(BaseModel):
+    dauer_stufen: list[str]
     saisons: list[VergleichSaison]
     # Letzter Tag jeder Woche "TT.MM.", gemeinsame Achse aller Saisons
     wochen: list[str]
