@@ -23,6 +23,21 @@ x-logging: &default-logging
         max-size: "10m"
         max-file: "3"
 
+# Interne Netze des Check-ins. "internal" allein reicht unter Docker nicht: Der Host hat in einem solchen Netz eine
+# Adresse, darüber kämen die Container an alle Dienste, die der Host auf 0.0.0.0 anbietet, also auch an die API.
+# "isolated" gibt dem Host dort keine Adresse. Braucht Docker ab Version 28 (docker version). IPv6 bleibt aus,
+# es hätte dieselbe Lücke.
+# Bestehende Netze übernehmen das erst, wenn sie neu angelegt werden: docker compose down, dann up -d
+# (nie mit -v, das löscht die Datenbanken).
+# Prüfen, der erste Befehl muss überall "isolated" zeigen, der zweite nur "gesperrt" melden (<LAN-IP> = Adresse dieses Hosts, 8000 = API_PORT):
+#   docker network inspect -f '{{.Name}} {{.Options}}' $(docker network ls -q -f name=checkin_)
+#   docker exec checkin node -e 'const n=require("net"),g=require("fs").readFileSync("/proc/net/route","utf8").trim().split("\n").slice(1).map(z=>z.split("\t")[1]).filter(z=>z!=="00000000").map(z=>[parseInt(z.slice(6,8),16),parseInt(z.slice(4,6),16),parseInt(z.slice(2,4),16),parseInt(z.slice(0,2),16)+1].join("."));for(const h of [...g,process.argv[1]]){const s=n.connect({host:h,port:8000,timeout:3000});s.on("connect",()=>{console.log(h,"ERREICHBAR");s.destroy()}).on("timeout",()=>{console.log(h,"gesperrt");s.destroy()}).on("error",()=>console.log(h,"gesperrt"))}' <LAN-IP>
+x-abgeschottet: &abgeschottet
+    internal: true
+    enable_ipv6: false
+    driver_opts:
+        com.docker.network.bridge.gateway_mode_ipv4: isolated
+
 services:
     # --- Laden ---
     # Der Docker-Socket ist nur lesend eingebunden, gibt Traefik aber trotzdem weitreichende Einsicht:
@@ -227,6 +242,8 @@ services:
             - CHECKIN_PUBLIC_KEY_DATEI=/schluessel/checkin_public_key
             # Caddy setzt X-Forwarded-For selbst, das IP-Limit sieht so die echte Adresse
             - TRUST_PROXY=1
+            # Kunden im selben WLAN teilen sich eine Adresse und damit das Limit
+            - CHECKIN_LIMIT_PRO_MINUTE=${CHECKIN_LIMIT_PRO_MINUTE:-30}
             - CHECKIN_PRUEFDIALOG=${CHECKIN_PRUEFDIALOG:-true}
             - CHECKIN_DATENSCHUTZ_URL=${CHECKIN_DATENSCHUTZ_URL:-}
             - CHECKIN_IMPRESSUM_URL=${CHECKIN_IMPRESSUM_URL:-}
@@ -305,13 +322,13 @@ networks:
         name: skiservice_intern
     # API <-> Zwischendatenbank, ohne Zugang nach außen
     checkin_abholung:
-        internal: true
+        <<: *abgeschottet
     # Check-in-App <-> Zwischendatenbank, ohne Zugang nach außen
     checkin_app:
-        internal: true
+        <<: *abgeschottet
     # Proxy <-> Check-in-App, ohne Zugang nach außen
     checkin_proxy:
-        internal: true
+        <<: *abgeschottet
     # Nur für den Proxy, der einzige Zugang von außen zum Check-in
     checkin_web:
 
