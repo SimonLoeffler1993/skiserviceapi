@@ -145,6 +145,7 @@ class AnalyseKonfiguration(PivotAnfrage):
     """Pivot-Anfrage und wie das Center sie anzeigt."""
     anzeige: Literal["wert", "zeile", "spalte", "vorsaison"] = "wert"
     ansicht: Literal["tabelle", "diagramm"] = "tabelle"
+    diagramm: Literal["saeulen", "balken", "gestapelt", "linie", "kreis"] = "saeulen"
 
 
 AnalyseName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
