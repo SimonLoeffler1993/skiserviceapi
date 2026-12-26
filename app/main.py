@@ -22,6 +22,7 @@ from app.api.v1 import checkin
 from app.api.v1 import mailvorlagen
 from app.api.v1 import mailprotokoll
 from app.api.v1 import werkstatt
+from app.api.v1 import analysen
 from app.api.v1 import auth, benutzer, geraete, ereignisse, rollen, gruppen
 from app.core.auslastung import AuslastungBegrenzen
 from app.core.cors import EinstellungsCors
@@ -161,6 +162,7 @@ app.include_router(checkin.router, prefix=appPrefix, dependencies=ANGEMELDET)
 app.include_router(mailvorlagen.router, prefix=appPrefix, dependencies=ganz("vorlagen.verwalten"))
 app.include_router(mailprotokoll.router, prefix=appPrefix, dependencies=ANGEMELDET)
 app.include_router(werkstatt.router, prefix=appPrefix, dependencies=ANGEMELDET)
+app.include_router(analysen.router, prefix=appPrefix, dependencies=ganz("analysen.ansehen"))
 app.include_router(auth.router, prefix=appPrefix)
 app.include_router(benutzer.router, prefix=appPrefix)
 app.include_router(rollen.router, prefix=appPrefix)
