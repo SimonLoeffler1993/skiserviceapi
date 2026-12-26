@@ -36,9 +36,9 @@ from app.models.skiservicepreise import SkiServicePreise  # noqa: E402
 MARKE = "TESTDATEN"
 VORSILBE = "TEST-"
 
-# Jahre vor der aktuellen Saison -> Anzahl Aufträge, Saisonverleihe, Tagesverleihe, Handware-Quittungen
-VORSAISONS = {3: (120, 22, 28, 30), 2: (150, 27, 36, 42), 1: (180, 33, 41, 50)}
-AKTUELL = (60, 18, 9, 16)
+# Jahre vor der aktuellen Saison -> Anzahl Aufträge, Saisonverleihe, Tagesverleihe, Handware-Quittungen, Services an Leihski
+VORSAISONS = {3: (120, 22, 28, 30, 60), 2: (150, 27, 36, 42, 75), 1: (180, 33, 41, 50, 90)}
+AKTUELL = (60, 18, 9, 16, 55)
 KUNDEN = 170
 LEIHSKI = 110
 
@@ -50,6 +50,7 @@ LEISTUNGEN = (("Großer Service", 42, 2, 40), ("Kleiner Service", 27, 1, 30), ("
               ("Rennpräparation", 65, 3, 4))
 PREISE_SAISON = (("Kinderset", 89, 5, 45), ("Jugendset", 129, 5, 30), ("Erwachsenenset", 189, 10, 25))
 PREISE_TAG = (("Tagesset Kinder", 15, 1, 40), ("Tagesset Erwachsene", 28, 2, 60))
+LEIHSKI_SERVICE = ("Wachsen (Test)", "Kanten schleifen (Test)", "Belag schleifen (Test)")
 WARE = (("Skiwachs", 9.9), ("Handschuhe", 39.95), ("Skisocken", 19.95), ("Mütze", 24.5), ("Skibrille", 59.9))
 
 
@@ -73,6 +74,12 @@ def _gewicht(tag: date) -> float:
     if tag.month == 2 and 5 <= tag.day <= 24:
         return wert * 2.5
     return wert * {11: 1.2, 12: 1.5, 1: 1.2, 2: 1.0, 3: 0.6}.get(tag.month, 0.2)
+
+
+def _werktag(tag: date) -> date:
+    while not _gewicht(tag):
+        tag += timedelta(days=1)
+    return tag
 
 
 class Erzeuger:
@@ -112,12 +119,13 @@ class Erzeuger:
             for nr, (name, preis, *_) in enumerate((*PREISE_SAISON, *PREISE_TAG), start=1)
         ]))}
         modelle = [i for i, in self.db.query(VerleihSkiModell.ID).order_by(VerleihSkiModell.ID)] or [None]
-        self.leihski = [s.SkiNr for s in self._dazu([
+        self.eigene = self._dazu([
             EigenSki(Modell_ID=z.choice(modelle), Laenge=z.randrange(90, 185, 5), VK=299, EK=180, SkiNr=f"{VORSILBE}{nr:03d}")
             for nr in range(1, LEIHSKI + 1)
-        ])]
+        ])
+        self.leihski = [s.SkiNr for s in self.eigene]
 
-    def saison(self, saison: Saison, jahr: int, anzahl: tuple[int, int, int, int], bis: date, laufend: bool) -> None:
+    def saison(self, saison: Saison, jahr: int, anzahl: tuple[int, int, int, int, int], bis: date, laufend: bool) -> None:
         """jahr: 0 = älteste, bestimmt Preise und Kundenkreis."""
         z = self.zufall
         tage = [t for i in range((bis - saison.Start).days + 1) if _gewicht(t := saison.Start + timedelta(days=i))]
@@ -126,13 +134,18 @@ class Erzeuger:
         gewichte = [_gewicht(t) for t in tage]
         # Jedes Jahr kommen neue Kunden dazu, die alten bleiben zum Teil
         kreis = self.kunden[jahr * 15:80 + jahr * 30]
-        auftraege, saisonverleihe, tagesverleihe, verkaeufe = anzahl
+        auftraege, saisonverleihe, tagesverleihe, verkaeufe, leihski = anzahl
 
         def termine(menge: int, ab: int = 0) -> list[date]:
             return sorted(z.choices(tage[ab:], weights=gewichte[ab:], k=menge))
 
         for tag in termine(auftraege):
-            self._auftrag(saison, jahr, z.choice(kreis), tag, bis)
+            self._auftrag(saison, jahr, z.choice(kreis), tag, bis, laufend)
+
+        # Ein Drittel der Leihski-Services ist Vorbereitung in den Wochen vor der Saison
+        vorher = [_werktag(saison.Start - timedelta(days=z.randint(5, 40))) for _ in range(leihski // 3)]
+        self._dazu([VerleihSkiService(EigenSki_ID=z.choice(self.eigene).ID, Datum=tag, Bezeichnung=z.choice(LEIHSKI_SERVICE), Abzug=10)
+                    for tag in vorher + termine(leihski - len(vorher))])
 
         # Saisonverleihe beginnen in den ersten Wochen, jeder Ski ist je Saison nur einmal vergeben
         frei = z.sample(self.leihski, len(self.leihski))
@@ -163,10 +176,14 @@ class Erzeuger:
             return None, art == "Fremdkasse"
         return self._quittung(saison, tag, art, **zahlen), False
 
-    def _auftrag(self, saison: Saison, jahr: int, kunde: SkiKunde, tag: date, bis: date) -> None:
+    def _auftrag(self, saison: Saison, jahr: int, kunde: SkiKunde, tag: date, bis: date, laufend: bool) -> None:
         z = self.zufall
-        fertig = min(bis, tag + timedelta(days=z.randint(1, 4)))
-        quittung, fremdkasse = self._zahlung(saison, fertig, AnzAuftrag=1)
+        # In der Hochsaison dauert es länger
+        tage = z.choices((0, 1, 2, 3, 5, 9), weights=(5, 15, 25, 25, 20, 10) if _gewicht(tag) > 2 else (25, 35, 22, 12, 5, 1))[0]
+        fertig = _werktag(tag + timedelta(days=tage))
+        # Reicht die Zeit bis heute nicht, ist der Auftrag noch in Arbeit
+        offen = laufend and fertig > bis
+        quittung, fremdkasse = self._zahlung(saison, tag if offen else fertig, AnzAuftrag=1)
         name = self._name("A")
         skis = []
         # Mit den Jahren etwas mehr Ski je Auftrag, damit sich der Durchschnitt unterscheidet
@@ -175,15 +192,19 @@ class Erzeuger:
             _, preis, plus, _ = eintrag = _wuerfel(z, LEISTUNGEN, 3)
             leistung = self.kein_service if nur_bindung else self.leistungen[LEISTUNGEN.index(eintrag)]
             check = nur_bindung or z.random() < 0.3
+            # Der letzte Ski bestimmt, wann der Auftrag fertig ist; bei offenen Aufträgen ist ein Teil schon erledigt
+            ski_tag = fertig if nr == 1 else min(fertig, _werktag(tag + timedelta(days=z.randint(0, (fertig - tag).days))))
+            ski_offen = ski_tag > bis if laufend else False
             skis.append(Ski(
                 name=f"{name}-{nr}", service=leistung.Service, preis=0 if nur_bindung else preis + plus * jahr, dienstleistung_id=leistung.id,
-                status=1, fertig_date=f"{fertig:%d.%m.%Y}", bindung_id=0, band=0, sack=0, bindung_check=check,
-                bindung_preis=15 + jahr if check else 0, bindung_status=check, gepueft=fertig if check else None,
+                status=0 if ski_offen else 1, fertig_date=None if ski_offen else f"{ski_tag:%d.%m.%Y}", bindung_id=0, band=0, sack=0, bindung_check=check,
+                bindung_preis=15 + jahr if check else 0, bindung_status=check and not ski_offen, gepueft=ski_tag if check and not ski_offen else None,
             ))
         auftrag = self._dazu([Auftrag(
             kunden_id=kunde.ID, start_date=datetime.combine(tag, time(z.randint(9, 17), z.randrange(60))), zu=str(saison.ID), name=name,
-            wie="2", fertig_date=f"{fertig:%d.%m.%Y}", abhol_date=f"{fertig:%d.%m.%Y}", abgeholt_am=fertig, bezahlt="ja", bezahlt_am=fertig,
-            bezahlt_fremdkasse=fremdkasse, benachrichtigt="ja", quittung_id=quittung.ID if quittung else None, skis=skis,
+            wie=None if offen else "2", fertig_date=None if offen else f"{fertig:%d.%m.%Y}", abhol_date=f"{fertig:%d.%m.%Y}",
+            abgeholt_am=None if offen else fertig, bezahlt="ja", bezahlt_am=tag if offen else fertig,
+            bezahlt_fremdkasse=fremdkasse, benachrichtigt="nein" if offen else "ja", quittung_id=quittung.ID if quittung else None, skis=skis,
         )])[0]
         if quittung:
             self._dazu([QuittungArtikel(Quittung_ID=quittung.ID, Artikel_ID=auftrag.id, Artikel_Kategorie="Skiservice", Auftrag_ID=auftrag.id)])
@@ -259,6 +280,10 @@ def entfernen(db: Session) -> None:
               "Aufträge": loesche(db.query(Auftrag).filter(Auftrag.name.startswith(VORSILBE)))}
     loesche(db.query(SaisonVerleihMaterial).filter(SaisonVerleihMaterial.SaisonVerlei_ID.in_(test_verleihe)))
     anzahl["Verleihe"] = loesche(db.query(SaisonVerleih).filter(SaisonVerleih.ID.in_(test_verleihe)))
+
+    test_ski = [i for i, in db.query(EigenSki.ID).filter(EigenSki.SkiNr.startswith(VORSILBE))]
+    anzahl["Leihski-Services"] = loesche(db.query(VerleihSkiService).filter(VerleihSkiService.EigenSki_ID.in_(test_ski),
+                                                                          VerleihSkiService.Bezeichnung.in_(LEIHSKI_SERVICE)))
 
     # Was inzwischen an eigenen Vorgängen hängt, bleibt stehen
     def benutzt(spalte) -> set:
