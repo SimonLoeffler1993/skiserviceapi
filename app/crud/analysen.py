@@ -28,7 +28,7 @@ def alle_saisons(db: Session) -> list[Saison]:
 def service_zeilen(db: Session, saison_ids: list[int] | None) -> list:
     """Jeder Ski mit seinem Auftrag. None = alle Saisons, auch Aufträge ohne Saison."""
     abfrage = (
-        db.query(Ski.service, Ski.preis, Ski.bindung_check, Ski.bindung_preis, SkiServicePreise.Service.label("leistung"),
+        db.query(Ski.id.label("ski_id"), Ski.service, Ski.preis, Ski.bindung_check, Ski.bindung_preis, SkiServicePreise.Service.label("leistung"),
                  SkiServicePreise.KeinService, Auftrag.id.label("auftrag_id"), Auftrag.zu, Auftrag.start_date, Auftrag.wie,
                  Auftrag.bezahlt, Auftrag.bezahlt_fremdkasse, Quittung.ID.label("quittung_id"), *_ZAHLUNG, *_KUNDE)
         .join(Ski.auftrag)

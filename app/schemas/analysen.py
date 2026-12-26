@@ -35,6 +35,9 @@ class Kennzahl(StrEnum):
     vorgaenge = "vorgaenge"
     kunden = "kunden"
     durchschnitt = "durchschnitt"
+    je_position = "je_position"
+    ski = "ski"
+    ski_je_auftrag = "ski_je_auftrag"
 
 
 class FeldInfo(BaseModel):
@@ -47,6 +50,8 @@ class KennzahlInfo(BaseModel):
     schluessel: Kennzahl
     titel: str
     euro: bool
+    # Nachkommastellen, wenn es kein Eurobetrag ist
+    stellen: int = 0
 
 
 class AnalyseKatalog(BaseModel):
@@ -111,7 +116,32 @@ class VergleichWerte(BaseModel):
     positionen: int = 0
     vorgaenge: int = 0
     kunden: int = 0
+    # Verschiedene Ski und Aufträge, nur Skiservice
+    ski: int = 0
+    auftraege: int = 0
     durchschnitt: Optional[float] = None
+    je_position: Optional[float] = None
+    ski_je_auftrag: Optional[float] = None
+
+
+class ZeitraumWerte(BaseModel):
+    """
+    Nur addierbare Werte: ein Vorgang hat genau einen Tag und einen Bereich und zählt deshalb in genau einem Zeitraum.
+    Durchschnitte rechnet das Center daraus.
+    """
+    umsatz: float = 0
+    positionen: int = 0
+    vorgaenge: int = 0
+    ski: int = 0
+    auftraege: int = 0
+
+
+class BereichWerte(ZeitraumWerte):
+    bereich: str
+
+
+class MonatWerte(ZeitraumWerte):
+    monat: str
 
 
 class VergleichSaison(BaseModel):
@@ -120,8 +150,10 @@ class VergleichSaison(BaseModel):
     # Ausgewertet bis zu diesem Tag, None = ganze Saison
     bis: Optional[date] = None
     gesamt: VergleichWerte
-    # Aufgelaufener Umsatz je Woche, None = liegt noch in der Zukunft bzw. nach dem Stichtag
-    verlauf: list[Optional[float]]
+    # Je Woche die Bereiche mit Vorgängen (nicht aufgelaufen), None = liegt noch in der Zukunft bzw. nach dem Stichtag
+    verlauf: list[Optional[list[BereichWerte]]]
+    # Nur Monate mit Vorgängen, in der Reihenfolge der Saison
+    monate: list[MonatWerte]
 
 
 class VergleichZeile(BaseModel):
@@ -146,6 +178,8 @@ class AnalyseKonfiguration(PivotAnfrage):
     anzeige: Literal["wert", "zeile", "spalte", "vorsaison"] = "wert"
     ansicht: Literal["tabelle", "diagramm"] = "tabelle"
     diagramm: Literal["saeulen", "balken", "gestapelt", "linie", "kreis"] = "saeulen"
+    # Im Diagramm gezeigter Wert, None = der erste aus kennzahlen
+    diagramm_kennzahl: Optional[Kennzahl] = None
 
 
 AnalyseName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]

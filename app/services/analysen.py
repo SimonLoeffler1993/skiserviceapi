@@ -23,9 +23,9 @@ from sqlalchemy.orm import Session
 from app.crud import analysen as crud
 from app.models.analyse import Analyse
 from app.models.saison import Saison
-from app.schemas.analysen import (AnalyseKatalog, AnalyseKonfiguration, AnalyseRead, Feld, FeldInfo, Kennzahl,
-                                  KennzahlInfo, PivotAnfrage, PivotErgebnis, PivotZeile, SaisonVergleich,
-                                  VergleichSaison, VergleichWerte, VergleichZeile, Zelle)
+from app.schemas.analysen import (AnalyseKatalog, AnalyseKonfiguration, AnalyseRead, BereichWerte, Feld, FeldInfo,
+                                  Kennzahl, KennzahlInfo, MonatWerte, PivotAnfrage, PivotErgebnis, PivotZeile,
+                                  SaisonVergleich, VergleichSaison, VergleichWerte, VergleichZeile, Zelle)
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +60,8 @@ class Position:
     status: str
     bezahlstatus: str
     zahlungsart: str
+    # Nur Skiservice
+    ski_id: Optional[int] = None
     kunde_id: Optional[int] = None
     kunde: str = "ohne Kunde"
     plz: Optional[int] = None
@@ -73,9 +75,12 @@ class Position:
 class Summe:
     cent: int = 0
     positionen: int = 0
-    # Mengen, damit Summen Vorgänge und Kunden nicht doppelt zählen
+    # Mengen, damit Summen Vorgänge, Kunden und Ski nicht doppelt zählen
     vorgaenge: set[str] = field(default_factory=set)
     kunden: set[int] = field(default_factory=set)
+    ski: set[int] = field(default_factory=set)
+    # Vorgänge des Skiservice
+    auftraege: set[str] = field(default_factory=set)
 
     def dazu(self, p: Position) -> None:
         self.cent += p.cent
@@ -83,19 +88,32 @@ class Summe:
         self.vorgaenge.add(p.vorgang)
         if p.kunde_id is not None:
             self.kunden.add(p.kunde_id)
+        if p.ski_id is not None:
+            self.ski.add(p.ski_id)
+            self.auftraege.add(p.vorgang)
+
+    def zeitraum(self) -> dict[str, float]:
+        """Felder von ZeitraumWerte."""
+        return dict(umsatz=self.cent / 100, positionen=self.positionen, vorgaenge=len(self.vorgaenge),
+                    ski=len(self.ski), auftraege=len(self.auftraege))
 
     def werte(self) -> VergleichWerte:
         return VergleichWerte(
-            umsatz=self.cent / 100,
-            positionen=self.positionen,
-            vorgaenge=len(self.vorgaenge),
+            **self.zeitraum(),
             kunden=len(self.kunden),
-            durchschnitt=round(self.cent / 100 / len(self.vorgaenge), 2) if self.vorgaenge else None,
+            durchschnitt=_anteil(self.cent, len(self.vorgaenge)),
+            je_position=_anteil(self.cent, self.positionen),
+            ski_je_auftrag=_anteil(len(self.ski) * 100, len(self.auftraege)),
         )
 
     def zelle(self, kennzahlen: list[Kennzahl]) -> Zelle:
         werte = self.werte()
         return [getattr(werte, k.value) for k in kennzahlen]
+
+
+def _anteil(hundertstel: int, anzahl: int) -> Optional[float]:
+    """Durchschnitt mit zwei Stellen, kaufmännisch gerundet wie im Center (vergleich/groesse.ts)."""
+    return (2 * hundertstel + anzahl) // (2 * anzahl) / 100 if anzahl else None
 
 
 def _cent(preis) -> int:
@@ -139,7 +157,7 @@ def _service_positionen(db: Session, saison_ids: list[int] | None) -> Iterable[P
         gemeinsam = dict(
             bereich=BEREICHE[0], saison=z.zu, tag=z.start_date.date() if z.start_date else None,
             vorgang=f"S{z.auftrag_id}", status={"1": "fertig", "2": "abgeholt"}.get(z.wie, "in Bearbeitung"),
-            bezahlstatus=bezahlstatus, zahlungsart=_zahlungsart(z, bezahlstatus), **_kunde(z),
+            bezahlstatus=bezahlstatus, zahlungsart=_zahlungsart(z, bezahlstatus), ski_id=z.ski_id, **_kunde(z),
         )
         # „Kein Service“: nur der Bindungscheck zählt
         if not z.KeinService:
@@ -222,9 +240,13 @@ def _alphabetisch(text: Optional[str]) -> Wert:
     return (1 if text.startswith(("ohne ", "kein ")) else 0, text.casefold()), text
 
 
+def _saisonmonat(monat: int) -> int:
+    """Eine Saison geht über den Jahreswechsel: Juli zuerst, Juni zuletzt."""
+    return (monat - 7) % 12
+
+
 def _monat(p: Position) -> Wert:
-    # Eine Saison geht über den Jahreswechsel: Juli zuerst, Juni zuletzt
-    return _LEER if p.tag is None else ((0, (p.tag.month - 7) % 12), _MONATE[p.tag.month - 1])
+    return _LEER if p.tag is None else ((0, _saisonmonat(p.tag.month)), _MONATE[p.tag.month - 1])
 
 
 def _woche(p: Position) -> Wert:
@@ -258,12 +280,16 @@ FELDER: dict[Feld, tuple[str, str]] = {
     Feld.ort: ("Ort", "Kunde"),
 }
 
-KENNZAHLEN: dict[Kennzahl, tuple[str, bool]] = {
-    Kennzahl.umsatz: ("Umsatz", True),
-    Kennzahl.positionen: ("Positionen", False),
-    Kennzahl.vorgaenge: ("Vorgänge", False),
-    Kennzahl.kunden: ("Kunden", False),
-    Kennzahl.durchschnitt: ("Ø je Vorgang", True),
+# Kennzahl -> (Titel, Euro, Nachkommastellen ohne Euro)
+KENNZAHLEN: dict[Kennzahl, tuple[str, bool, int]] = {
+    Kennzahl.umsatz: ("Umsatz", True, 0),
+    Kennzahl.positionen: ("Positionen", False, 0),
+    Kennzahl.vorgaenge: ("Vorgänge", False, 0),
+    Kennzahl.kunden: ("Kunden", False, 0),
+    Kennzahl.durchschnitt: ("Ø je Vorgang", True, 0),
+    Kennzahl.je_position: ("Ø je Position", True, 0),
+    Kennzahl.ski: ("Ski (Skiservice)", False, 0),
+    Kennzahl.ski_je_auftrag: ("Ø Ski je Auftrag", False, 2),
 }
 
 _EINFACHE: dict[Feld, Callable[[Position], Wert]] = {
@@ -287,7 +313,8 @@ _EINFACHE: dict[Feld, Callable[[Position], Wert]] = {
 def katalog() -> AnalyseKatalog:
     return AnalyseKatalog(
         felder=[FeldInfo(schluessel=f, titel=titel, gruppe=gruppe) for f, (titel, gruppe) in FELDER.items()],
-        kennzahlen=[KennzahlInfo(schluessel=k, titel=titel, euro=euro) for k, (titel, euro) in KENNZAHLEN.items()],
+        kennzahlen=[KennzahlInfo(schluessel=k, titel=titel, euro=euro, stellen=stellen)
+                    for k, (titel, euro, stellen) in KENNZAHLEN.items()],
     )
 
 
@@ -417,7 +444,9 @@ def vergleich(db: Session, saison_ids: list[int], stichtag: bool) -> SaisonVergl
     ohne_datum = 0
     # Gemeinsame Zeitachse: alle Daten auf die Jahre der neuesten Saison verschoben
     neueste = next((s for s in reversed(saisons) if s.Start), None)
-    je_tag: list[dict[date, int]] = [{} for _ in saisons]
+    # (Tag, Bereich) und Monat -> Summe
+    je_tag: list[dict[tuple[date, str], Summe]] = [{} for _ in saisons]
+    je_monat: list[dict[int, Summe]] = [{} for _ in saisons]
 
     for p in _lade(db, [s.ID for s in saisons], stichtage):
         i = nr[p.saison]
@@ -429,7 +458,8 @@ def vergleich(db: Session, saison_ids: list[int], stichtag: bool) -> SaisonVergl
             ohne_datum += 1
         elif neueste is not None and start:
             tag = _jahre_verschieben(_im_rahmen(p.tag, saisons[i]), neueste.Start.year - start.year)
-            je_tag[i][tag] = je_tag[i].get(tag, 0) + p.cent
+            je_tag[i].setdefault((tag, p.bereich), Summe()).dazu(p)
+            je_monat[i].setdefault(tag.month, Summe()).dazu(p)
 
     wochen, verlaeufe = _verlauf(saisons, neueste, je_tag, stichtage, heute)
 
@@ -439,7 +469,9 @@ def vergleich(db: Session, saison_ids: list[int], stichtag: bool) -> SaisonVergl
 
     return SaisonVergleich(
         saisons=[
-            VergleichSaison(ID=s.ID, Name=s.Name, bis=bis(s), gesamt=gesamt[i].werte(), verlauf=verlaeufe[i])
+            VergleichSaison(ID=s.ID, Name=s.Name, bis=bis(s), gesamt=gesamt[i].werte(), verlauf=verlaeufe[i],
+                            monate=[MonatWerte(monat=_MONATE[m - 1], **je_monat[i][m].zeitraum())
+                                    for m in sorted(je_monat[i], key=_saisonmonat)])
             for i, s in enumerate(saisons)
         ],
         wochen=wochen,
@@ -452,16 +484,16 @@ def vergleich(db: Session, saison_ids: list[int], stichtag: bool) -> SaisonVergl
     )
 
 
-def _verlauf(saisons: list[Saison], neueste: Optional[Saison], je_tag: list[dict[date, int]],
-             stichtage: dict[str, date], heute: date) -> tuple[list[str], list[list[Optional[float]]]]:
-    """Aufgelaufener Umsatz je Woche. Die Achse reicht vom ersten bis zum letzten Tag mit Umsatz."""
-    tage = [t for tage in je_tag for t in tage]
+def _verlauf(saisons: list[Saison], neueste: Optional[Saison], je_tag: list[dict[tuple[date, str], Summe]],
+             stichtage: dict[str, date], heute: date) -> tuple[list[str], list[list[Optional[list[BereichWerte]]]]]:
+    """Werte je Woche und Bereich. Die Achse reicht vom ersten bis zum letzten Tag mit Vorgängen."""
+    tage = [t for tage in je_tag for t, _ in tage]
     if neueste is None or not tage:
         return [], [[] for _ in saisons]
     erster, letzter = min(tage), max(tage)
-    # Letzter Tag jeder Woche, die letzte endet frühestens am letzten Umsatztag
+    # Letzter Tag jeder Woche, die letzte endet frühestens am letzten Tag mit Vorgängen
     enden = [erster + timedelta(days=6 + 7 * w) for w in range((letzter - erster).days // 7 + 1)]
-    verlaeufe: list[list[Optional[float]]] = []
+    verlaeufe: list[list[Optional[list[BereichWerte]]]] = []
     for i, saison in enumerate(saisons):
         if not saison.Start:
             verlaeufe.append([None] * len(enden))
@@ -470,14 +502,16 @@ def _verlauf(saisons: list[Saison], neueste: Optional[Saison], je_tag: list[dict
         verschoben = neueste.Start.year - saison.Start.year
         grenze = _jahre_verschieben(min(stichtage.get(str(saison.ID), heute), heute), verschoben)
         # Vorausgebuchte Verleihe liegen ohne Stichtag nach heute
-        grenze = max([grenze, *je_tag[i]])
-        verlauf: list[Optional[float]] = []
-        for ende in enden:
-            if ende - timedelta(days=6) > grenze:
-                verlauf.append(None)
-            else:
-                verlauf.append(sum(cent for tag, cent in je_tag[i].items() if tag <= ende) / 100)
-        verlaeufe.append(verlauf)
+        grenze = max([grenze, *(tag for tag, _ in je_tag[i])])
+        wochen: list[dict[str, BereichWerte]] = [{} for _ in enden]
+        for (tag, bereich), summe in je_tag[i].items():
+            werte = wochen[(tag - erster).days // 7].setdefault(bereich, BereichWerte(bereich=bereich))
+            for feld, wert in summe.zeitraum().items():
+                setattr(werte, feld, round(getattr(werte, feld) + wert, 2))
+        verlaeufe.append([
+            None if ende - timedelta(days=6) > grenze else [woche[b] for b in BEREICHE if b in woche]
+            for ende, woche in zip(enden, wochen)
+        ])
     return [f"{e:%d.%m.}" for e in enden], verlaeufe
 
 
@@ -487,6 +521,7 @@ _KOPF_RAND = Border(bottom=Side(style="medium"))
 _SUMME_RAND = Border(top=Side(style="medium"))
 _EURO = '#,##0.00 "€"'
 _ZAHL = "#,##0"
+_KOMMAZAHL = "#,##0.00"
 
 
 def _schreibe_text(blatt, zeile: int, spalte: int, text: str):
@@ -527,7 +562,8 @@ def als_xlsx(anfrage: PivotAnfrage, ergebnis: PivotErgebnis) -> bytes:
             for kennzahl, wert in zip(anfrage.kennzahlen, werte):
                 spalte += 1
                 zelle = blatt.cell(row=nr, column=spalte, value=wert)
-                zelle.number_format = _EURO if KENNZAHLEN[kennzahl][1] else _ZAHL
+                _, euro, stellen = KENNZAHLEN[kennzahl]
+                zelle.number_format = _EURO if euro else _KOMMAZAHL if stellen else _ZAHL
         if fett:
             for spalte in range(1, len(ueberschriften) + 1):
                 blatt.cell(row=nr, column=spalte).font = _FETT
