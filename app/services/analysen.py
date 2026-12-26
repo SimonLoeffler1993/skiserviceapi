@@ -320,15 +320,18 @@ def _feldwerte(db: Session, felder: set[Feld], saisons: list[Saison]) -> dict[Fe
     return werte
 
 
+def _letzte(alle: list[Saison], anzahl: int) -> list[Saison]:
+    """Eine schon angelegte künftige Saison zählt erst ab ihrem Beginn, die aktuelle immer."""
+    heute = date.today()
+    return [s for s in alle if s.Verwendet == 1 or s.Start is None or s.Start <= heute][-anzahl:]
+
+
 def _gewaehlte(anfrage: PivotAnfrage, alle: list[Saison]) -> tuple[list[Saison], list[int] | None]:
     """Ausgewertete Saisons und die IDs für die Abfrage (None = alles, auch ohne Saison)."""
     if anfrage.saisons:
         gewaehlt = [s for s in alle if s.ID in anfrage.saisons]
     elif anfrage.letzte_saisons:
-        # Eine schon angelegte künftige Saison zählt erst ab ihrem Beginn, die aktuelle immer
-        heute = date.today()
-        begonnen = [s for s in alle if s.Verwendet == 1 or s.Start is None or s.Start <= heute]
-        gewaehlt = begonnen[-anfrage.letzte_saisons:]
+        gewaehlt = _letzte(alle, anfrage.letzte_saisons)
     else:
         return alle, None
     return gewaehlt, [s.ID for s in gewaehlt]
@@ -399,8 +402,10 @@ def feld_werte(db: Session, feld: Feld) -> list[str]:
 
 
 def vergleich(db: Session, saison_ids: list[int], stichtag: bool) -> SaisonVergleich:
-    saisons = [s for s in crud.alle_saisons(db) if s.ID in saison_ids]
-    if len(saisons) != len(set(saison_ids)):
+    """Ohne saison_ids die aktuelle und die Vorsaison."""
+    alle = crud.alle_saisons(db)
+    saisons = [s for s in alle if s.ID in saison_ids] if saison_ids else _letzte(alle, 2)
+    if saison_ids and len(saisons) != len(set(saison_ids)):
         raise AnalyseFehler("Eine der Saisons gibt es nicht mehr.")
     heute = date.today()
     stichtage = _stichtage(saisons, heute) if stichtag else {}

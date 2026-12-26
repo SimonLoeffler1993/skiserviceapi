@@ -35,7 +35,7 @@ def get_werte(feld: Feld, db: Session = Depends(get_db)):
 
 @router.get("/vergleich", response_model=SaisonVergleich)
 def get_vergleich(
-    saison: list[int] = Query(min_length=1, max_length=MAX_VERGLEICH),
+    saison: list[int] = Query([], max_length=MAX_VERGLEICH, description="Leer: die aktuelle und die Vorsaison"),
     stichtag: bool = Query(False, description="Vorsaisons nur bis zum selben Kalendertag wie heute"),
     db: Session = Depends(get_db),
 ):
