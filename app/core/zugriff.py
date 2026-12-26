@@ -14,12 +14,15 @@ Der Zugriff wird in einer ContextVar abgelegt, damit Services (Ereignisprotokoll
 den Benutzer kennen, ohne dass er durch alle Funktionen gereicht wird. Die Dependency muss dafür
 async sein: Sync-Endpunkte laufen im Threadpool mit einer Kopie des Kontexts, in dem sie gesetzt wurde.
 """
+import logging
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Literal
 
 from fastapi import Depends, HTTPException, Request
+from sqlalchemy import delete, or_, update
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 
 from app.core import rechte as rechte_mod
@@ -27,6 +30,8 @@ from app.core import sicherheit
 from app.db.session import SessionLocal
 from app.models.benutzer import Bedienersitzung, Benutzer, Geraeteschluessel, Geraetesitzung
 from app.services import einstellungen
+
+logger = logging.getLogger(__name__)
 
 API_PRAEFIX = "/api/v1"
 
@@ -134,29 +139,72 @@ def _benutzer_info(db, benutzer: Benutzer) -> BenutzerInfo:
                         anzeigename=benutzer.Anzeigename, rechte=rechte_von(db, benutzer.ID))
 
 
+def _schreiben(db, *anweisungen) -> None:
+    """
+    Führt Vermerke und das Löschen abgelaufener Sitzungen aus, jede Anweisung in einer eigenen Transaktion.
+
+    Die Seiten des Centers schicken mehrere Anfragen mit demselben Token gleichzeitig. Ein Schreiben nach dem Lesen
+    ergäbe bei allen bis auf eine „Record has changed since last read“ (1020, siehe app/db/sperre.py). Deshalb zuerst
+    die Lesetransaktion beenden: geladene Objekte danach nicht mehr verwenden.
+    Ein Fehler wird nur geloggt, die eigentliche Anfrage darf daran nie scheitern.
+    """
+    for anweisung in anweisungen:
+        if anweisung is None:
+            continue
+        db.rollback()
+        try:
+            db.execute(anweisung, execution_options={"synchronize_session": False})
+            db.commit()
+        except SQLAlchemyError as fehler:
+            db.rollback()
+            logger.warning("Sitzung konnte nicht aktualisiert werden: %s", type(fehler).__name__)
+
+
+def _geraet_vermerk(geraet: Geraetesitzung, jetzt: datetime):
+    """Gleitend: jede Nutzung verlängert die Sitzung. Die Bedingung lässt von parallelen Anfragen nur eine schreiben."""
+    if jetzt - geraet.Zuletzt_Gesehen <= _SCHREIB_ABSTAND:
+        return None
+    return (update(Geraetesitzung)
+            .where(Geraetesitzung.ID == geraet.ID, Geraetesitzung.Zuletzt_Gesehen < jetzt - _SCHREIB_ABSTAND)
+            .values(Zuletzt_Gesehen=jetzt,
+                    Laeuft_Ab=jetzt + timedelta(days=int(einstellungen.hole("GERAETESITZUNG_TAGE")))))
+
+
+def _bediener_vermerk(sitzung: Bedienersitzung, jetzt: datetime):
+    if jetzt - sitzung.Letzte_Aktivitaet <= _SCHREIB_ABSTAND:
+        return None
+    return (update(Bedienersitzung)
+            .where(Bedienersitzung.ID == sitzung.ID, Bedienersitzung.Letzte_Aktivitaet < jetzt - _SCHREIB_ABSTAND)
+            .values(Letzte_Aktivitaet=jetzt))
+
+
+def _schluessel_vermerk(eintrag: Geraeteschluessel, jetzt: datetime):
+    if eintrag.Zuletzt_Benutzt is not None and jetzt - eintrag.Zuletzt_Benutzt <= _SCHREIB_ABSTAND:
+        return None
+    return (update(Geraeteschluessel)
+            .where(Geraeteschluessel.ID == eintrag.ID,
+                   or_(Geraeteschluessel.Zuletzt_Benutzt.is_(None),
+                       Geraeteschluessel.Zuletzt_Benutzt < jetzt - _SCHREIB_ABSTAND))
+            .values(Zuletzt_Benutzt=jetzt))
+
+
 def _geraet_pruefen(db, geraet: Geraetesitzung | None, jetzt: datetime) -> Geraetesitzung:
     if geraet is None:
         raise _fehler(401, "anmeldung_noetig")
     if geraet.Laeuft_Ab < jetzt:
-        db.delete(geraet)
-        db.commit()
+        _schreiben(db, delete(Geraetesitzung).where(Geraetesitzung.ID == geraet.ID))
         raise _fehler(401, "anmeldung_noetig")
-    if jetzt - geraet.Zuletzt_Gesehen > _SCHREIB_ABSTAND:
-        # Gleitend: jede Nutzung verlängert die Sitzung
-        geraet.Zuletzt_Gesehen = jetzt
-        geraet.Laeuft_Ab = jetzt + timedelta(days=int(einstellungen.hole("GERAETESITZUNG_TAGE")))
     return geraet
 
 
 def _bediener_ende(db, sitzung: Bedienersitzung | None, geraet: Geraetesitzung) -> ZugriffFehler:
     """Bediener weg: ein dauerhaftes Gerät wählt neu, eine persönliche Anmeldung endet ganz."""
-    if sitzung is not None:
-        db.delete(sitzung)
     if not geraet.Dauerhaft:
-        db.delete(geraet)
-        db.commit()
+        # Die Bedienersitzung hängt per CASCADE am Gerät
+        _schreiben(db, delete(Geraetesitzung).where(Geraetesitzung.ID == geraet.ID))
         return _fehler(401, "anmeldung_noetig")
-    db.commit()
+    if sitzung is not None:
+        _schreiben(db, delete(Bedienersitzung).where(Bedienersitzung.ID == sitzung.ID))
     return _fehler(401, "bediener_noetig")
 
 
@@ -177,11 +225,9 @@ def zugriff_aus_token(token: str) -> Zugriff:
             benutzer = db.get(Benutzer, sitzung.Benutzer_ID)
             if benutzer is None or not benutzer.darf_anmelden:
                 raise _bediener_ende(db, sitzung, geraet)
-            if jetzt - sitzung.Letzte_Aktivitaet > _SCHREIB_ABSTAND:
-                sitzung.Letzte_Aktivitaet = jetzt
             ergebnis = Zugriff(benutzer=_benutzer_info(db, benutzer), geraet=_geraet_info(geraet),
                                bedienersitzung_id=sitzung.ID, methode=sitzung.Methode)
-            db.commit()
+            _schreiben(db, _geraet_vermerk(geraet, jetzt), _bediener_vermerk(sitzung, jetzt))
             return ergebnis
         if token.startswith(sicherheit.PRAEFIX_GERAET):
             geraet = db.query(Geraetesitzung).filter(Geraetesitzung.Token_Hash == hash_wert).one_or_none()
@@ -192,7 +238,7 @@ def zugriff_aus_token(token: str) -> Zugriff:
                 if not hat_bediener:
                     raise _bediener_ende(db, None, geraet)
             ergebnis = Zugriff(geraet=_geraet_info(geraet))
-            db.commit()
+            _schreiben(db, _geraet_vermerk(geraet, jetzt))
             return ergebnis
     raise _fehler(401, "anmeldung_noetig")
 
@@ -205,10 +251,8 @@ def zugriff_aus_schluessel(schluessel: str) -> Zugriff:
                    .one_or_none())
         if eintrag is None or not eintrag.Aktiv:
             raise _fehler(401, "geraeteschluessel_ungueltig")
-        if eintrag.Zuletzt_Benutzt is None or jetzt - eintrag.Zuletzt_Benutzt > _SCHREIB_ABSTAND:
-            eintrag.Zuletzt_Benutzt = jetzt
         ergebnis = Zugriff(schluessel=SchluesselInfo(id=eintrag.ID, name=eintrag.Name, bereich=eintrag.Bereich))
-        db.commit()
+        _schreiben(db, _schluessel_vermerk(eintrag, jetzt))
         return ergebnis
 
 
