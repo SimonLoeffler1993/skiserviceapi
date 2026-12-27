@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
-from app.core.zugriff import ANONYM, Zugriff, angemeldet, darf_anonym_lesen, geraet_oder_angemeldet, recht, zugriff_aus_ticket
+from app.core.zugriff import (ANONYM, Zugriff, angemeldet, anmeldung_erzwungen, darf_anonym_lesen, geraet_oder_angemeldet,
+                              recht, zugriff_aus_ticket)
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
@@ -95,8 +96,8 @@ async def websocket_endpoint(websocket: WebSocket):
         zugriff = None
     erlaubt = zugriff is not None and (
         zugriff.benutzer is not None
-        # Ohne Anmeldung: Übergang bzw. Gruppe "Ohne Anmeldung" mit "Alles ansehen"
-        or (zugriff.geraet is None and zugriff.schluessel is None and darf_anonym_lesen())
+        # Ohne Anmeldung: Übergang (auch Gerät ohne Bediener) bzw. Gruppe "Ohne Anmeldung" mit "Alles ansehen"
+        or ((zugriff.geraet is None or not anmeldung_erzwungen()) and zugriff.schluessel is None and darf_anonym_lesen())
     )
     if not erlaubt:
         # Erst annehmen, dann schließen: so sieht der Browser den Code 4401 und holt ein neues Ticket

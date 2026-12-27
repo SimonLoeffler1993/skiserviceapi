@@ -9,6 +9,7 @@ Zugangsdaten (alle optional, solange die Pflicht in den Einstellungen aus ist):
 
 Regel: Mitgeschickte Zugangsdaten werden immer geprüft, ungültige ergeben 401.
 Fehlende Zugangsdaten sind nur erlaubt, solange ANMELDUNG_ERZWINGEN bzw. GERAETESCHLUESSEL_ERZWINGEN aus ist.
+Ein angemeldetes Gerät ohne Bediener gilt solange wie ohne Anmeldung.
 
 Der Zugriff wird in einer ContextVar abgelegt, damit Services (Ereignisprotokoll, angelegt_von)
 den Benutzer kennen, ohne dass er durch alle Funktionen gereicht wird. Die Dependency muss dafür
@@ -323,8 +324,11 @@ def darf_anonym(recht: str) -> bool:
 
 
 def _kein_benutzer(zugriff: Zugriff) -> None:
-    """Gerät ohne Bediener bzw. Geräteschlüssel: nie wie "ohne Anmeldung" behandeln."""
-    if zugriff.geraet is not None:
+    """
+    Geräteschlüssel nie wie "ohne Anmeldung" behandeln, ein Gerät ohne Bediener nur im Übergang:
+    bei erzwungener Anmeldung verlangt es einen Bediener, auch wenn die Gruppe "Ohne Anmeldung" Rechte hat.
+    """
+    if zugriff.geraet is not None and anmeldung_erzwungen():
         # Gerät angemeldet, aber kein Bediener gewählt
         raise _fehler(401, "bediener_noetig")
     if zugriff.schluessel is not None:
@@ -453,7 +457,7 @@ def geraet_oder_angemeldet(bereich: Literal["scanner", "terminal", "posconnector
             if benutzer_recht:
                 pruefe_recht(benutzer_recht, zugriff)
             return zugriff
-        if zugriff.geraet is not None:
+        if zugriff.geraet is not None and anmeldung_erzwungen():
             raise _fehler(401, "bediener_noetig")
         if geraeteschluessel_erzwungen():
             raise _fehler(401, "geraeteschluessel_noetig")
