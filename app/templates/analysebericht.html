@@ -1,0 +1,173 @@
+{% macro titelzeile(seite) %}{% if seite.titel %}<div class="saison"><span class="farbe" style="background: {{ farben[seite.farbe] }}"></span>{{ seite.titel }}</div>{% endif %}{% endmacro %}
+
+{% macro zelle(z) %}<td class="r">{{ z.text }}{% if z.zusatz %}<div class="zusatz {{ z.ton or '' }}">{{ z.zusatz }}</div>{% endif %}</td>{% endmacro %}
+
+{% macro tabelle(t) %}
+{% for block in bloecke(t) %}
+<table class="liste{% if not loop.first %} weiter{% endif %}">
+  <thead>
+    {% if block.gruppen %}<tr><th></th>{% for text, anzahl in block.gruppen %}<th class="gruppe" colspan="{{ anzahl }}">{{ text }}</th>{% endfor %}</tr>{% endif %}
+    <tr><th class="name">{{ t.titel }}</th>{% for k in t.kopf[block.von:block.bis] %}<th class="r">{{ k }}</th>{% endfor %}</tr>
+  </thead>
+  <tbody>
+    {% for z in t.zeilen %}
+    <tr class="{% if z.fett %}fett{% endif %}"><td class="name e{{ z.ebene }}">{{ z.titel }}</td>{% for w in z.zellen[block.von:block.bis] %}{{ zelle(w) }}{% endfor %}</tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endfor %}
+{% endmacro %}
+
+{# Links und rechts dieselben Zeilen: eine Tabelle, damit der Seitenumbruch beide gleich trifft #}
+{% macro doppeltabelle(links, rechts) %}
+{% set a, b = links.teile[0], rechts.teile[0] %}
+<table class="liste">
+  <thead>
+    <tr><th class="oben" colspan="{{ a.kopf | length + 1 }}">{{ titelzeile(links) }}</th><th class="luecke"></th><th class="oben" colspan="{{ b.kopf | length + 1 }}">{{ titelzeile(rechts) }}</th></tr>
+    <tr><th class="name">{{ a.titel }}</th>{% for k in a.kopf %}<th class="r">{{ k }}</th>{% endfor %}<th class="luecke"></th><th class="name">{{ b.titel }}</th>{% for k in b.kopf %}<th class="r">{{ k }}</th>{% endfor %}</tr>
+  </thead>
+  <tbody>
+    {% for z in a.zeilen %}{% set y = b.zeilen[loop.index0] %}
+    <tr class="{% if z.fett %}fett{% endif %}">
+      <td class="name e{{ z.ebene }}">{{ z.titel }}</td>{% for w in z.zellen %}{{ zelle(w) }}{% endfor %}
+      <td class="luecke"></td>
+      <td class="name e{{ y.ebene }}">{{ y.titel }}</td>{% for w in y.zellen %}{{ zelle(w) }}{% endfor %}
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endmacro %}
+
+{% macro teil(t, b) %}
+{% if t.art == "reihen" %}
+  {% if t.reihen | length > 1 %}
+  <div class="legende">{% for r in t.reihen %}<span class="eintrag"><span class="farbe" style="background: {{ farben[r.farbe] }}"></span>{{ r.name }}{% if t.typ == "gestapelt" and t.gruppen | length == 1 %}: <b>{{ wert_text(t.gruppen[0].werte[loop.index0], t.format) }}</b>{% endif %}</span>{% endfor %}</div>
+  {% endif %}
+  {% for svg in reihen_svg(t, b) %}<div class="bild">{{ svg }}</div>{% endfor %}
+{% elif t.art == "kreis" %}
+  {% set summe = t.stuecke | sum(attribute="wert") %}
+  {% if summe %}
+  <table class="kreis"><tr>
+    <td class="torte">{{ kreis_svg(t) }}</td>
+    <td><table class="anteile">{% for s in t.stuecke %}<tr><td><span class="farbe" style="background: {{ farben[s.farbe] }}"></span>{{ s.name }}</td><td class="r">{{ wert_text(s.wert, t.format) }}</td><td class="r grau">{{ wert_text(s.wert / summe, "prozent") }}</td></tr>{% endfor %}</table></td>
+  </tr></table>
+  {% else %}<p class="leer">Keine Werte</p>{% endif %}
+{% elif t.art == "kacheln" %}
+  {% for reihe in t.kacheln | batch(8 if b > 600 else 4) %}
+  <table class="kacheln"><tr>
+    {% for k in reihe %}<td><div class="kachel-titel">{{ k.titel }}</div><div class="kachel-wert">{{ k.text }}</div>{% if k.zusatz %}<div class="grau">{{ k.zusatz }}</div>{% endif %}{% if k.veraenderung %}<div class="{{ k.ton or 'grau' }}">{{ k.veraenderung }}</div>{% endif %}</td>{% endfor %}
+    {% for _ in range((8 if b > 600 else 4) - reihe | length) if b <= 600 %}<td class="frei"></td>{% endfor %}
+  </tr></table>
+  {% endfor %}
+{% elif t.art == "tabelle" %}{{ tabelle(t) }}
+{% else %}<p class="leer">{{ t.text }}</p>
+{% endif %}
+{% endmacro %}
+
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>{{ bericht.titel }}</title>
+<style>
+  @page {
+    size: A4 landscape;
+    margin: 13mm 14mm 15mm 14mm;
+    @bottom-left  { content: string(fuss); font-size: 7.5pt; color: #888; font-family: "DejaVu Sans", Arial, sans-serif; }
+    @bottom-right { content: "Seite " counter(page) " von " counter(pages); font-size: 7.5pt; color: #888; font-family: "DejaVu Sans", Arial, sans-serif; }
+  }
+  * { box-sizing: border-box; }
+  body { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 8pt; color: #1a1a1a; line-height: 1.35; margin: 0; }
+  .fuss { string-set: fuss content(text); height: 0; overflow: hidden; color: #fff; font-size: 1px; }
+  .r { text-align: right; white-space: nowrap; }
+  .grau { color: #666; }
+  .gut { color: #15803d; }
+  .schlecht { color: #b91c1c; }
+  .leer { color: #777; font-style: italic; margin: 4mm 0; }
+  .farbe { display: inline-block; width: 8px; height: 8px; margin-right: 5px; }
+
+  .kopf { width: 100%; border-collapse: collapse; margin-bottom: 4mm; }
+  .kopf td { vertical-align: top; padding: 0; }
+  .kopf .titel { text-align: right; width: 65%; }
+  .firma-name { font-size: 13pt; font-weight: bold; }
+  .kopf h1 { font-size: 15pt; margin: 0 0 1mm 0; }
+
+  .abschnitt { margin-bottom: 5mm; }
+  .zusammen { page-break-inside: avoid; }
+  h2 { font-size: 10pt; margin: 0 0 2mm 0; border-bottom: 1.5px solid #1a1a1a; padding-bottom: 1mm; page-break-after: avoid; }
+  .haelften { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  .haelften > tbody > tr > td, .haelften > tr > td { width: 50%; vertical-align: top; padding: 0 3mm 0 0; }
+  .haelften > tbody > tr > td + td, .haelften > tr > td + td { padding: 0 0 0 3mm; border-left: 1px solid #ddd; }
+  .saison { font-weight: bold; margin-bottom: 1.5mm; page-break-after: avoid; }
+  .hinweis { color: #666; font-size: 7.5pt; margin: 1mm 0 0 0; }
+  .bild { page-break-inside: avoid; }
+  .bild svg { display: block; }
+  .legende { margin-bottom: 1mm; page-break-after: avoid; }
+  .eintrag { display: inline-block; margin-right: 10px; }
+
+  .kacheln { width: 100%; border-collapse: separate; border-spacing: 3px; table-layout: fixed; }
+  .kacheln td { border: 1px solid #ddd; padding: 1.5mm 2mm; vertical-align: top; font-size: 7pt; }
+  .kacheln td.frei { border: none; }
+  .kachel-titel { font-size: 6pt; text-transform: uppercase; color: #666; }
+  .kachel-wert { font-size: 11pt; font-weight: bold; white-space: nowrap; }
+
+  .kreis { width: 100%; border-collapse: collapse; }
+  .kreis td { vertical-align: middle; padding: 0; }
+  .kreis .torte { width: 195px; }
+  .anteile { max-width: 420px; width: 100%; border-collapse: collapse; }
+  .anteile td { padding: 0.8mm 1.5mm; }
+
+  table.liste { width: 100%; border-collapse: collapse; }
+  table.liste.weiter { margin-top: 5mm; }
+  table.liste thead { display: table-header-group; }
+  table.liste th { background: #f0f0f0; text-align: left; font-size: 7pt; padding: 1.2mm 1.5mm; border-bottom: 1px solid #1a1a1a; }
+  table.liste th.r { text-align: right; }
+  table.liste th.gruppe { text-align: center; border-left: 1px solid #ccc; }
+  table.liste th.oben { background: none; border: none; padding: 0; font-size: 8pt; }
+  table.liste td { padding: 0.75mm 1.5mm; border-bottom: 1px solid #e3e3e3; vertical-align: top; }
+  table.liste tr { page-break-inside: avoid; }
+  table.liste tr.fett td { font-weight: bold; background: #fafafa; }
+  table.liste .name { min-width: 120px; max-width: 190px; overflow-wrap: anywhere; }
+  table.liste .luecke, table.liste tr.fett td.luecke { background: none; border: none; width: 5mm; padding: 0; }
+  .e1 { padding-left: 4mm !important; }
+  .e2 { padding-left: 7mm !important; }
+  .e3 { padding-left: 10mm !important; }
+  .zusatz { font-size: 6.5pt; font-weight: normal; }
+</style>
+</head>
+<body>
+  <div class="fuss">{% if firma.name %}{{ firma.name }} · {% endif %}{{ bericht.titel }}</div>
+  <table class="kopf"><tr>
+    <td>
+      <div class="firma-name">{{ firma.name or "Skiservice" }}</div>
+      <div class="grau">
+        {% if firma.strasse %}{{ firma.strasse }}<br>{% endif %}
+        {% if firma.ort %}{{ firma.ort }}<br>{% endif %}
+        {% if firma.telefon %}Tel. {{ firma.telefon }}{% endif %}{% if firma.telefon and firma.email %} · {% endif %}{% if firma.email %}{{ firma.email }}{% endif %}
+      </div>
+    </td>
+    <td class="titel">
+      <h1>{{ bericht.titel }}</h1>
+      {% for a in bericht.angaben %}<div class="grau">{{ a }}</div>{% endfor %}
+      <div class="grau">Erstellt am {{ heute }}</div>
+    </td>
+  </tr></table>
+
+  {% for a in bericht.abschnitte %}
+  {% set beide = a.seiten | length == 2 %}
+  {% set eine = beide and doppelt(a) %}
+  {% set lang = a.seiten | map(attribute="teile") | sum(start=[]) | selectattr("art", "equalto", "tabelle") | list | length > 0
+      or a.seiten | map(attribute="teile") | sum(start=[]) | selectattr("typ", "defined") | selectattr("typ", "equalto", "balken") | list | length > 0 and not beide %}
+  <div class="abschnitt{% if not lang %} zusammen{% endif %}">
+    {% if a.titel %}<h2>{{ a.titel }}</h2>{% endif %}
+    {% if eine %}{{ doppeltabelle(a.seiten[0], a.seiten[1]) }}
+    {% elif beide %}
+    <table class="haelften"><tr>{% for s in a.seiten %}<td>{{ titelzeile(s) }}{% for t in s.teile %}{{ teil(t, haelfte) }}{% endfor %}</td>{% endfor %}</tr></table>
+    {% else %}{{ titelzeile(a.seiten[0]) }}{% for t in a.seiten[0].teile %}{{ teil(t, breite) }}{% endfor %}
+    {% endif %}
+    {% for h in a.hinweise if h %}<p class="hinweis">{{ h }}</p>{% endfor %}
+  </div>
+  {% endfor %}
+  {% if bericht.fussnote %}<p class="hinweis">{{ bericht.fussnote }}</p>{% endif %}
+</body>
+</html>

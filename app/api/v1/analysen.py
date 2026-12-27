@@ -6,10 +6,11 @@ from sqlalchemy.orm import Session
 from app.core.zugriff import aktueller_benutzer_id
 from app.crud import analysen as crud_analysen
 from app.db.deps import get_db
+from app.schemas.analysebericht import AnalyseBericht
 from app.schemas.analysen import (MAX_VERGLEICH, AnalyseCreate, AnalyseKatalog, AnalyseRead, AnalyseUpdate, Feld,
                                   PivotAnfrage, PivotErgebnis, SaisonVergleich)
 from app.schemas.antwort import Erfolg
-from app.services import analysen
+from app.services import analysebericht, analysen
 
 # Das Recht analysen.ansehen steht für den ganzen Router in main.py
 router = APIRouter(
@@ -33,16 +34,46 @@ def get_werte(feld: Feld, db: Session = Depends(get_db)):
     return analysen.feld_werte(db, feld)
 
 
+def _vergleich(db: Session, saisons: list[int], stichtag: bool) -> SaisonVergleich:
+    try:
+        return analysen.vergleich(db, saisons, stichtag)
+    except analysen.AnalyseFehler as fehler:
+        raise HTTPException(status_code=422, detail=str(fehler))
+
+
 @router.get("/vergleich", response_model=SaisonVergleich)
 def get_vergleich(
     saison: list[int] = Query([], max_length=MAX_VERGLEICH, description="Leer: die aktuelle und die Vorsaison"),
     stichtag: bool = Query(False, description="Vorsaisons nur bis zum selben Kalendertag wie heute"),
     db: Session = Depends(get_db),
 ):
+    return _vergleich(db, saison, stichtag)
+
+
+@router.get("/vergleich/xlsx", response_class=Response,
+            responses={200: {"content": {_XLSX: {}}, "description": "Saisonvergleich mit allen Zahlen als Excel-Datei"}})
+def get_vergleich_xlsx(
+    saison: list[int] = Query([], max_length=MAX_VERGLEICH, description="In dieser Reihenfolge stehen die Saisons in der Datei"),
+    stichtag: bool = Query(False, description="Vorsaisons nur bis zum selben Kalendertag wie heute"),
+    db: Session = Depends(get_db),
+):
+    daten = _vergleich(db, saison, stichtag)
+    inhalt = analysen.vergleich_als_xlsx(daten, saison, stichtag)
+    namen = [s.Name for s in sorted(daten.saisons, key=lambda s: saison.index(s.ID) if saison else 0)]
+    return Response(content=inhalt, media_type=_XLSX, headers={
+        "Content-Disposition": f'attachment; filename="{analysebericht.dateiname("saisonvergleich", namen, "xlsx")}"'})
+
+
+@router.post("/pdf", response_class=Response,
+             responses={200: {"content": {"application/pdf": {}}, "description": "Die im Center gezeigte Analyse als PDF"}})
+def post_pdf(bericht: AnalyseBericht):
+    """Zeichnet, was das Center zeigt. Liest keine Auswertungen, POST wegen des Inhalts."""
     try:
-        return analysen.vergleich(db, saison, stichtag)
-    except analysen.AnalyseFehler as fehler:
+        inhalt = analysebericht.als_pdf(bericht)
+    except analysebericht.BerichtFehler as fehler:
         raise HTTPException(status_code=422, detail=str(fehler))
+    return Response(content=inhalt, media_type="application/pdf", headers={
+        "Content-Disposition": f'attachment; filename="{analysebericht.dateiname(bericht.art, bericht.saisons, "pdf")}"'})
 
 
 def _pivot(db: Session, anfrage: PivotAnfrage) -> PivotErgebnis:

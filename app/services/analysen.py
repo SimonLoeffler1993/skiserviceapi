@@ -734,6 +734,113 @@ def als_xlsx(anfrage: PivotAnfrage, ergebnis: PivotErgebnis) -> bytes:
     return puffer.getvalue()
 
 
+def _cent_genau(euro: float) -> int:
+    return round(euro * 100)
+
+
+# Spalten im Excel des Saisonvergleichs: (Titel, Zahlenformat, Wert). Durchschnitte wie im Center (vergleich/groesse.ts)
+_Spalte = tuple[str, str, Callable[[Any], Optional[float]]]
+_SERVICES_FERTIG: _Spalte = ("Services nach Fertigstellung", _ZAHL, lambda w: w.positionen_fertig)
+_SERVICES_ANNAHME: _Spalte = ("Services nach Annahme", _ZAHL, lambda w: w.positionen)
+_OFFEN: _Spalte = ("davon noch offen", _ZAHL, lambda w: w.offen)
+_AUFTRAEGE: _Spalte = ("Aufträge", _ZAHL, lambda w: w.vorgaenge)
+_VERLEIHE: _Spalte = ("Verleihe", _ZAHL, lambda w: w.verleihe)
+_SKI: _Spalte = ("Ski (Skiservice)", _ZAHL, lambda w: w.ski)
+_TAGE: _Spalte = ("Ø Tage bis fertig", f"{_ZAHL}.0", lambda w: _anteil(w.dauer_tage, w.dauer_ski, 1))
+_UMSATZ: _Spalte = ("Umsatz", _EURO, lambda w: w.umsatz)
+_UEBERSICHT: list[_Spalte] = [
+    _SERVICES_FERTIG, _SERVICES_ANNAHME, _OFFEN, _AUFTRAEGE, _SKI,
+    ("Ø Ski je Auftrag", f"{_ZAHL}.00", lambda w: _anteil(w.ski, w.vorgaenge, 2)),
+    _TAGE, ("Längste Dauer in Tagen", _ZAHL, lambda w: w.dauer_max), _VERLEIHE, ("Kunden", _ZAHL, lambda w: w.kunden), _UMSATZ,
+    ("Ø Umsatz je Service", _EURO, lambda w: _euro_anteil(_cent_genau(w.umsatz), w.positionen_umsatz)),
+    ("Ø Umsatz je Auftrag", _EURO, lambda w: _euro_anteil(_cent_genau(w.umsatz_auftraege), w.vorgaenge)),
+]
+_PROZENT = "0.0%"
+
+
+def vergleich_als_xlsx(daten: SaisonVergleich, reihenfolge: list[int], stichtag: bool) -> bytes:
+    """Alle Zahlen des Saisonvergleichs. reihenfolge: Saison-IDs wie im Center von links nach rechts, die Veränderung gilt zur ersten."""
+    # Stelle in den Wertelisten je Saison
+    stellen = sorted(range(len(daten.saisons)), key=lambda i: reihenfolge.index(daten.saisons[i].ID) if daten.saisons[i].ID in reihenfolge else i)
+    namen = [daten.saisons[i].Name for i in stellen]
+    mit_vergleich = len(stellen) == 2
+    mappe = Workbook()
+    mappe.remove(mappe.active)
+
+    def blatt_anlegen(titel: str, links: list[str], spalten: list[str], hinweis: str = ""):
+        blatt = mappe.create_sheet(titel)
+        blatt["A1"] = f"Saisonvergleich: {titel}"
+        blatt["A1"].font = Font(bold=True, size=14)
+        stand = [f"{s.Name} ({f'bis {s.bis:%d.%m.%Y}' if s.bis else 'ganze Saison'})" for s in (daten.saisons[i] for i in stellen)]
+        _schreibe_text(blatt, 2, 1, "Saisons: " + (", ".join(stand) or "keine"))
+        blatt["A3"] = f"Erstellt am {datetime.now():%d.%m.%Y}" + (", gleicher Stichtag" if stichtag else "")
+        blatt["A4"] = hinweis
+        for nr, text in enumerate([*links, *spalten], start=1):
+            zelle = _schreibe_text(blatt, 6, nr, text)
+            zelle.font, zelle.fill, zelle.border = _FETT, _KOPF_FUELLUNG, _KOPF_RAND
+            blatt.column_dimensions[get_column_letter(nr)].width = 30 if nr <= len(links) else max(14, len(text) + 2)
+        blatt.freeze_panes = blatt.cell(row=7, column=len(links) + 1)
+        return blatt
+
+    def schreiben(blatt, zeile: int, links: list[str], werte: list[tuple[Optional[float], str]], fett: bool = False) -> None:
+        for nr, text in enumerate(links, start=1):
+            _schreibe_text(blatt, zeile, nr, text)
+        for nr, (wert, format_) in enumerate(werte, start=len(links) + 1):
+            blatt.cell(row=zeile, column=nr, value=wert).number_format = format_
+        if fett:
+            for nr in range(1, len(links) + len(werte) + 1):
+                blatt.cell(row=zeile, column=nr).font = _FETT
+
+    def veraenderung(alt: Optional[float], neu: Optional[float]) -> tuple[Optional[float], str]:
+        return (None if neu is None or not alt else (neu - alt) / abs(alt)), _PROZENT
+
+    blatt = blatt_anlegen("Übersicht", ["Kennzahl"], [*namen, *(["Veränderung"] if mit_vergleich else [])],
+                          f"{daten.ohne_datum} Services haben kein Datum. Sie fehlen im Blatt Wochen." if daten.ohne_datum else "")
+    for zeile, (titel, format_, wert) in enumerate(_UEBERSICHT, start=7):
+        werte = [wert(daten.saisons[i].gesamt) for i in stellen]
+        schreiben(blatt, zeile, [titel], [*((w, format_) for w in werte), *([veraenderung(*werte)] if mit_vergleich else [])])
+
+    spalten = [_SERVICES_FERTIG, _SERVICES_ANNAHME, _OFFEN, _AUFTRAEGE, _VERLEIHE, _TAGE, _UMSATZ]
+    blatt = blatt_anlegen("Leistungen", ["Bereich", "Leistung"], [
+        *(f"{name} · {titel}" for name in namen for titel, _, _ in spalten),
+        *([f"Veränderung · {titel}" for titel, _, _ in (_SERVICES_FERTIG, _UMSATZ)] if mit_vergleich else []),
+    ], "Fett: Summe des Bereichs. Aufträge und Verleihe können bei mehreren Leistungen vorkommen und lassen sich nicht zusammenzählen.")
+    zeile = 7
+    for bereich in daten.bereiche:
+        for z in [bereich, *(l for l in daten.leistungen if l.bereich == bereich.bereich)]:
+            werte = [z.werte[i] for i in stellen]
+            schreiben(blatt, zeile, [z.bereich, z.leistung or "Summe"], [
+                *((wert(w), format_) for w in werte for _, format_, wert in spalten),
+                *([veraenderung(*map(wert, werte)) for _, _, wert in (_SERVICES_FERTIG, _UMSATZ)] if mit_vergleich else []),
+            ], fett=z.leistung is None)
+            zeile += 1
+
+    spalten = [_SERVICES_FERTIG, _SERVICES_ANNAHME, _AUFTRAEGE, _VERLEIHE, _SKI, _TAGE, _UMSATZ]
+    blatt = blatt_anlegen("Wochen", ["Woche bis", "Bereich"], [f"{name} · {titel}" for name in namen for titel, _, _ in spalten],
+                          "Die Wochen gelten für alle Saisons gemeinsam. Leer: die Woche liegt noch in der Zukunft.")
+    zeile = 7
+    for woche, titel_ in enumerate(daten.wochen):
+        for bereich in daten.bereiche:
+            zellen: list[tuple[Optional[float], str]] = []
+            for i in stellen:
+                eintraege = daten.saisons[i].verlauf[woche]
+                werte_ = None if eintraege is None else next((e for e in eintraege if e.bereich == bereich.bereich), BereichWerte(bereich=bereich.bereich))
+                zellen += [(None if werte_ is None else wert(werte_), format_) for _, format_, wert in spalten]
+            schreiben(blatt, zeile, [titel_, bereich.bereich], zellen)
+            zeile += 1
+
+    blatt = blatt_anlegen("Dauer", ["Annahme bis fertig"], [f"{name} · {titel}" for name in namen for titel in ("Ski", "Anteil")],
+                          "Kalendertage. Ski ohne eingetragenes Fertigdatum fehlen.")
+    for nr, stufe in enumerate(daten.dauer_stufen):
+        gesamt = [daten.saisons[i].gesamt for i in stellen]
+        schreiben(blatt, 7 + nr, [stufe], [e for g in gesamt for e in (
+            (g.dauer_stufen[nr], _ZAHL), (g.dauer_stufen[nr] / g.dauer_ski if g.dauer_ski else None, _PROZENT))])
+
+    puffer = BytesIO()
+    mappe.save(puffer)
+    return puffer.getvalue()
+
+
 def als_read(analyse: Analyse) -> Optional[AnalyseRead]:
     """None, wenn die gespeicherte Konfiguration nicht mehr zu den heutigen Feldern passt."""
     try:
