@@ -24,7 +24,7 @@ BINDUNGSCHECK = "Bindungscheck"
 OHNE_SERVICE = "ohne Service"
 
 
-def _textdatum(wert: str | None) -> date | None:
+def textdatum(wert: str | None) -> date | None:
     """'TT.MM.JJJJ' -> date, leere oder ungültige Werte -> None."""
     if not wert:
         return None
@@ -75,13 +75,13 @@ def erstelle(db: Session, kunde: SkiKunde, von: date | None, bis: date | None) -
 
     for auftrag in sorted(crud_skiservice.auftraege_kunde(db, kunde.ID), key=lambda a: (a.start_date or datetime.min, a.id)):
         angenommen = auftrag.start_date.date() if auftrag.start_date else None
-        auftrag_fertig = _textdatum(auftrag.fertig_date)
+        auftrag_fertig = textdatum(auftrag.fertig_date)
         leistungen: list[BerichtLeistung] = []
         skis_im_auftrag = 0
 
         for ski in sorted(auftrag.skis, key=lambda s: s.id):
             ski_name = (ski.name or "").strip() or f"Ski {ski.id}"
-            ski_fertig = _textdatum(ski.fertig_date) or auftrag_fertig
+            ski_fertig = textdatum(ski.fertig_date) or auftrag_fertig
             # „Kein Service“ (nur Bindungscheck): nur die Bindungszeile zählt
             kandidaten = [] if ski.nur_bindung else [BerichtLeistung(
                 ski_name=ski_name,

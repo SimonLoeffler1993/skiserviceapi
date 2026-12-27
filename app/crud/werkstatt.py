@@ -3,11 +3,13 @@ Abfragen für das Werkstatt-Dashboard: offene Arbeit, kleine Auswertung und Verl
 Die Datumsfelder im Skiservice sind teils Text ("TT.MM.JJJJ"), deshalb wird in Python gezählt.
 """
 from datetime import date, datetime, timedelta
+from functools import lru_cache
 from typing import Optional
 
 from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session, joinedload, selectinload
 
+from app.models.kunde import SkiKunde
 from app.models.saisonverleih import SaisonVerleih, SaisonVerleihMaterial
 from app.models.skiservice import Auftrag, Ski
 from app.models.skiservicepreise import SkiServicePreise
@@ -17,6 +19,8 @@ from app.schemas.werkstatt import (VerleihStatusZahlen, WerkstattAuswertung, Wer
 VERLEIH_STATUS = ("vorbereitung", "vorbereitet", "unterwegs", "zurueck")
 
 
+# Es kommen immer wieder dieselben Tage vor, strptime ist bei tausenden Ski der teuerste Schritt
+@lru_cache(maxsize=2048)
 def _text_datum(text: Optional[str]) -> Optional[date]:
     """ "TT.MM.JJJJ" als Datum, None bei leerem oder ungültigem Text."""
     if not text:
@@ -50,33 +54,36 @@ def offene_ski(db: Session, saison_id: int) -> list[WerkstattSki]:
     nur_bindung = SkiServicePreise.KeinService.is_(True)
     service_offen = and_(or_(Ski.status.is_(None), Ski.status != 1), or_(SkiServicePreise.id.is_(None), ~nur_bindung))
     bindung_offen = and_(Ski.bindung_check.is_(True), or_(Ski.bindung_status.is_(None), Ski.bindung_status.is_(False)))
-    skis = (
-        db.query(Ski)
+    # Nur die nötigen Spalten: ganze Objekte aufzubauen dauert bei vielen offenen Ski ein Mehrfaches
+    zeilen = (
+        db.query(Ski.id, Ski.name, Ski.service, Ski.komentar, Ski.status, Ski.bindung_check, Ski.bindung_status,
+                 Auftrag.id.label("auftrag_id"), Auftrag.name.label("auftrag_name"), Auftrag.abhol_date,
+                 SkiKunde.Nachname, SkiKunde.Vorname, SkiServicePreise.KeinService)
         .join(Ski.auftrag)
+        .outerjoin(Auftrag.kunde)
         .outerjoin(SkiServicePreise, SkiServicePreise.id == Ski.dienstleistung_id)
         .filter(Auftrag.zu == str(saison_id))
         # Abgeholte Aufträge sind erledigt
         .filter(or_(Auftrag.wie.is_(None), Auftrag.wie != "2"))
         .filter(or_(service_offen, bindung_offen))
-        .options(joinedload(Ski.auftrag).joinedload(Auftrag.kunde))
         .all()
     )
 
-    ergebnis = []
-    for ski in skis:
-        auftrag = ski.auftrag
-        ergebnis.append(WerkstattSki(
-            ski_id=ski.id,
-            ski_name=ski.name,
-            auftrag_id=auftrag.id,
-            auftrag_name=auftrag.name,
-            kunde_name=_kunde_name(auftrag.kunde),
-            service=ski.service,
-            komentar=ski.komentar,
-            service_offen=ski.status != 1 and not ski.nur_bindung,
-            bindung_offen=bool(ski.bindung_check) and not ski.bindung_status,
-            abhol_date=auftrag.abhol_date,
-        ))
+    ergebnis = [
+        WerkstattSki(
+            ski_id=z.id,
+            ski_name=z.name,
+            auftrag_id=z.auftrag_id,
+            auftrag_name=z.auftrag_name,
+            kunde_name=_kunde_name(z),
+            service=z.service,
+            komentar=z.komentar,
+            service_offen=z.status != 1 and not z.KeinService,
+            bindung_offen=bool(z.bindung_check) and not z.bindung_status,
+            abhol_date=z.abhol_date,
+        )
+        for z in zeilen
+    ]
 
     # Nach Fertig-bis-Datum, ohne Datum ans Ende, dann nach Auftrag und Ski
     ergebnis.sort(key=lambda e: (_text_datum(e.abhol_date) or date.max, e.auftrag_id, e.ski_id))

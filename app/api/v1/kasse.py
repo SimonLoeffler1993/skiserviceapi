@@ -14,7 +14,7 @@ router = APIRouter(
 )
 
 @router.get("/artikels", response_model=list[KassenArtikelSchema])
-async def artikels(artikelkategorie: KasseArtikelKategorie = KasseArtikelKategorie.auftrag, db: Session = Depends(get_db)):
+def artikels(artikelkategorie: KasseArtikelKategorie = KasseArtikelKategorie.auftrag, db: Session = Depends(get_db)):
     if artikelkategorie == KasseArtikelKategorie.auftrag:
         return KasseService(db).get_offene_auftraege()
     elif artikelkategorie == KasseArtikelKategorie.verleih:

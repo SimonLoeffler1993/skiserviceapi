@@ -23,7 +23,7 @@ router = APIRouter(
 )
 
 @router.get("/preise", response_model=SaisonVerleihPreiseListe)
-async def get_saisonverleihpreise(db: Session = Depends(get_db)):
+def get_saisonverleihpreise(db: Session = Depends(get_db)):
     """
     Zeigt alle Saisonverleihpreise an inklusieve der Gültigkeit und Historische.
     """
@@ -31,7 +31,7 @@ async def get_saisonverleihpreise(db: Session = Depends(get_db)):
     return SaisonVerleihPreiseListe(preise=preise)
 
 @router.post("/preise", response_model=SaisonVerleihPreisRead, dependencies=[Depends(recht("preise.verwalten"))])
-async def erstelle_saisonverleihpreis(preis: SaisonVerleihPreisBase, db: Session = Depends(get_db)):
+def erstelle_saisonverleihpreis(preis: SaisonVerleihPreisBase, db: Session = Depends(get_db)):
     """
     Erstellt einen neuen Saisonverleihpreis.
     """
@@ -39,7 +39,7 @@ async def erstelle_saisonverleihpreis(preis: SaisonVerleihPreisBase, db: Session
     return ergebnis
 
 @router.patch("/preise/{preis_id}", response_model=SaisonVerleihPreisRead, dependencies=[Depends(recht("preise.verwalten"))])
-async def aendere_saisonverleihpreis(preis_id: int, daten: SaisonVerleihPreisUpdate, db: Session = Depends(get_db)):
+def aendere_saisonverleihpreis(preis_id: int, daten: SaisonVerleihPreisUpdate, db: Session = Depends(get_db)):
     """
     Ändert die Artikelnummer der Fremdkasse (POS-Connector). Bezeichnung und Preis bleiben,
     weil bestehende Verleihe auf den Preis verweisen.
@@ -50,7 +50,7 @@ async def aendere_saisonverleihpreis(preis_id: int, daten: SaisonVerleihPreisUpd
     return preis
 
 @router.post("/neu", response_model=VerleihAnlegenErgebnis, dependencies=[Depends(recht("verleih.anlegen"))])
-async def erstelle_saisonverleih(saisonverleih: SaisonVerleihCreate, db: Session = Depends(get_db)):
+def erstelle_saisonverleih(saisonverleih: SaisonVerleihCreate, db: Session = Depends(get_db)):
     """
     Erstellt einen neuen Saisonverleih.
     """
@@ -59,7 +59,7 @@ async def erstelle_saisonverleih(saisonverleih: SaisonVerleihCreate, db: Session
 
 # TODO Route für alle Daten aufeinmal abrufen
 @router.get("/", response_model=list[SaisonVerleihRead])
-async def list_saisonverleih(
+def list_saisonverleih(
         saisonID: Optional[int] = Query(default=None, description="ID der Saison für die Filterung der Verleih-Einträge, keine ist die aktelle Saison"),
         limit: int = Query(default=15, le=100), 
         last_id: Optional[int] = Query(default=None, description="ID des letzten Eintrags der vorherigen Seite für die Pagination"),
@@ -97,7 +97,7 @@ def get_belegung(
 
 
 @router.get("/{saisonverleih_id}" , response_model=SaisonVerleihRead)
-async def get_saisonverleih(saisonverleih_id: int, db: Session = Depends(get_db)):
+def get_saisonverleih(saisonverleih_id: int, db: Session = Depends(get_db)):
     """
     Holt einen Saisonverleih anhand der ID.
     """
@@ -123,7 +123,7 @@ def get_saisonverleih_pdf(saisonverleih_id: int, db: Session = Depends(get_db)):
     })
 
 @router.post("/zurueckgeben/{saisonverleih_id}", response_model=Meldung, dependencies=[Depends(recht("verleih.status"))])
-async def saisonverleih_zurueckgeben(saisonverleih_id: int, db: Session = Depends(get_db), zurueck: bool = True):
+def saisonverleih_zurueckgeben(saisonverleih_id: int, db: Session = Depends(get_db), zurueck: bool = True):
     """
     Markiert einen Saisonverleih als zurückgegeben.
     """

@@ -23,6 +23,7 @@ RECHTE: dict[str, tuple[str, str]] = {
     "kasse.kassieren": ("Kasse", "Kasse bedienen, Quittung per Mail senden"),
     "quittungen.verwalten": ("Kasse", "Quittungen stornieren, aus Quittung entfernen, Lexware-Upload, externe Belege"),
     "preise.verwalten": ("Verwaltung", "Preise für Skiservice und Verleih, Bindungsservice, Handware"),
+    "analysen.ansehen": ("Verwaltung", "Analysen: Umsätze und Saisonvergleich ansehen, Auswertungen speichern"),
     "vorlagen.verwalten": ("Verwaltung", "Mail-Vorlagen"),
     "einstellungen.verwalten": ("Verwaltung", "Einstellungen, Check-in-Schlüssel, neue Saison"),
     "benutzer.verwalten": ("Verwaltung", "Benutzer, Gruppen und Rollen, Freigaben, Verlauf je Benutzer"),

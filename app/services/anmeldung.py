@@ -433,7 +433,7 @@ def ticket(zugriff: Zugriff, pfad: str) -> str:
         erlaubt = _TICKET_PFADE_TERMINAL if zugriff.schluessel.bereich == "terminal" else []
     elif zugriff.benutzer is not None:
         erlaubt = _TICKET_PFADE
-    elif zugriff.geraet is not None:
+    elif zugriff.geraet is not None and anmeldung_erzwungen():
         raise AnmeldeFehler(401, "bediener_noetig")
     elif darf_anonym_lesen():
         # Ohne Anmeldung (Übergang bzw. Gastgruppe mit "Alles ansehen"): das Ticket erlaubt nicht mehr als ohne

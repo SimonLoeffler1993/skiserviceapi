@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Request, Depends
 from app.core.zugriff import Zugriff, angemeldet, geraet_oder_angemeldet, recht
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 import asyncio
 import json
@@ -33,20 +34,27 @@ async def list_terminals(request: Request):
     ohne = sorted(t for t in terminals if t in terminal_manager.ohne_schluessel)
     return TerminalListe(terminals=terminals, ohne_schluessel=ohne)
 
+def _kunde_fuer_terminal(db: Session, kunde_id: int) -> SkiKundeTerminal | None:
+    kunde = crud_kunde.get_kunde(db, kunde_id)
+    return SkiKundeTerminal.model_validate(kunde) if kunde else None
+
 @router.post("/zeigekunde", response_model=TerminalSendeStatus, response_model_exclude_none=True, dependencies=[Depends(recht("kunden.bearbeiten"))])
 async def zeige_kunde(daten: SkiKundeZuTerminal, request: Request, db: Session = Depends(get_db)):
     if daten.terminal not in terminal_manager.verbindungen:
         return TerminalSendeStatus(status="Terminal not connected", terminal=daten.terminal)
     
-    # Kunde abfragen
-    kunde = crud_kunde.get_kunde(db, daten.kunde_id)
-    if not kunde:
+    # Kunde abfragen, im Threadpool: eine Datenbankabfrage direkt hier würde die ganze API blockieren
+    kunde = await run_in_threadpool(_kunde_fuer_terminal, db, daten.kunde_id)
+    if kunde is None:
         return TerminalSendeStatus(status="Kunde not found", kunde_id=daten.kunde_id)
+    # Das Terminal kann sich inzwischen getrennt haben
+    if daten.terminal not in terminal_manager.verbindungen:
+        return TerminalSendeStatus(status="Terminal not connected", terminal=daten.terminal)
 
     # Nachricht an die Warteschlange des Terminals senden
     payload = {
         "command": "zeige_kunde",
-        "kunde": SkiKundeTerminal.model_validate(kunde).model_dump()
+        "kunde": kunde.model_dump()
     }
 
     await terminal_manager.send_message(daten.terminal,json.dumps(payload))

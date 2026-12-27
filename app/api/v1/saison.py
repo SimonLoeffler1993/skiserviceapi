@@ -14,7 +14,7 @@ router = APIRouter(
 )
 
 @router.get("/alle", response_model=list[SaisonsNamen])
-async def get_all_saisons(db: Session = Depends(get_db)):
+def get_all_saisons(db: Session = Depends(get_db)):
     return crud_saison.get_all_saisons(db)
 
 @router.get("/aktuelle", response_model=SaisonsNamen)
@@ -25,6 +25,6 @@ def get_aktuelle_saison(db: Session = Depends(get_db)):
     return saison
 
 @router.post("/erfassen", response_model=SaisonsNamen, dependencies=[Depends(recht("einstellungen.verwalten"))])
-async def erfasse_saison(saison: SaisonErstellen, db: Session = Depends(get_db)):
+def erfasse_saison(saison: SaisonErstellen, db: Session = Depends(get_db)):
     # TODO: #16 Auftrags und Saison Nummern reseten 
     return crud_saison.erfasse_saison(db, saison)

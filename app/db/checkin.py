@@ -44,9 +44,11 @@ def checkin_session() -> Session:
     """Neue Session, die Verbindung wird erst beim ersten Bedarf aufgebaut."""
     global _session_factory
     if _session_factory is None:
-        # Kurzer Timeout: eine ausgefallene Zwischendatenbank soll das Center nicht aufhalten
+        # Kurze Zeitlimits und wenige Verbindungen: eine ausgefallene oder hängende Zwischendatenbank soll das Center
+        # nicht aufhalten. Jede wartende Abfrage belegt einen der Plätze aus app/core/auslastung.py.
         engine = create_engine(
-            checkinDbSettings.url, pool_pre_ping=True, pool_recycle=3600, connect_args={"connect_timeout": 3}
+            checkinDbSettings.url, pool_pre_ping=True, pool_recycle=3600, pool_size=5, max_overflow=0, pool_timeout=2,
+            connect_args={"connect_timeout": 3, "read_timeout": 5, "write_timeout": 5},
         )
         _session_factory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     return _session_factory()

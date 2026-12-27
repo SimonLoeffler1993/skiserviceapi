@@ -19,3 +19,4 @@ from app.models.benutzer import Benutzer, Geraetesitzung, Bedienersitzung, Gerae
 from app.models.ereignis import Ereignis
 from app.models.rechte import Rolle, RolleRecht, Gruppe, GruppeRolle, BenutzerGruppe
 from app.models.posconnector import PosConnector
+from app.models.analyse import Analyse

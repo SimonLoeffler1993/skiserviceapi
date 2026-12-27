@@ -28,7 +28,7 @@ router = APIRouter(
 )
 
 @router.get("/", response_model=list[AuftragSchema])
-async def skiauftragListe(
+def skiauftragListe(
     saisonID: Optional[int] = Query(default=None, description="ID der Saison für die Filterung der Service-Einträge, keine ist die aktelle Saison"),
     limit: int = Query(default=15, le=100), 
     last_id: Optional[int] = Query(default=None, description="ID des letzten Eintrags der vorherigen Seite für die Pagination"),
@@ -47,7 +47,7 @@ async def skiauftragListe(
     return crud_skiservice.get_skiservice_liste(db, limit, last_id, saisonID, alle, sortierung, suche, status, bezahlt, benachrichtigt, erledigte)
 
 @router.get("/auftrag/{skiservice_auftrag_id}", response_model=AuftragSchema)
-async def get_auftrag(skiservice_auftrag_id: int, db: Session = Depends(get_db)):
+def get_auftrag(skiservice_auftrag_id: int, db: Session = Depends(get_db)):
     """
     Gibt die Details eines Skiservice-Auftrags zurück.
     """
@@ -57,20 +57,49 @@ async def get_auftrag(skiservice_auftrag_id: int, db: Session = Depends(get_db))
     return auftrag
 
 
-async def _fertig_mail(db: Session, auftrag, auftragSchema: AuftragSchema) -> tuple[MailStatus, str]:
+def _fertig_mail(db: Session, auftragSchema: AuftragSchema) -> tuple[MailStatus, str]:
     """
     Sendet die Fertig-Mail, wenn der Kunde noch nicht benachrichtigt wurde.
     Gibt den Mail-Status für den Hinweis auf der Scanner-Seite und einen Text für die Meldung zurück.
     """
-    if (auftrag.benachrichtigt or "").lower() != "nein":
+    if (auftragSchema.benachrichtigt or "").lower() != "nein":
         return None, " Kunde wurde bereits benachrichtigt."
-    if await run_in_threadpool(sendeFertigMail, auftragSchema):
-        crud_skiservice.setzeBenachrichtigt(db, auftrag.id, benachrichtigt=True)
-        return "gesendet", " und Kunde benachrichtigt."
-    if auftragSchema.kunde and auftragSchema.kunde.Email:
+    if not auftragSchema.kunde or not auftragSchema.kunde.Email:
         # Ohne Adresse ist nichts fehlgeschlagen, dafür hat das Center einen eigenen Hinweis
-        return "fehlgeschlagen", " E-Mail an den Kunden konnte nicht gesendet werden."
-    return None, ""
+        return None, ""
+    # Vor dem Senden vormerken: stellen zwei Tablets gleichzeitig fertig, geht nur eine Mail raus
+    if not crud_skiservice.reserviere_benachrichtigung(db, auftragSchema.id):
+        return None, " Kunde wurde bereits benachrichtigt."
+    if sendeFertigMail(auftragSchema):
+        return "gesendet", " und Kunde benachrichtigt."
+    crud_skiservice.setzeBenachrichtigt(db, auftragSchema.id, benachrichtigt=False)
+    return "fehlgeschlagen", " E-Mail an den Kunden konnte nicht gesendet werden."
+
+
+def _skifertig(db: Session, daten: AuftragSkiFertigSchema) -> tuple[AuftragSchema, MailStatus, str]:
+    """Datenbank und Mail zu /skifertig, läuft im Threadpool."""
+    auftrag, alleSkiFertig = crud_skiservice.setzeSkiFertig(db, daten.id, daten.ski_ids)
+
+    # Wen kein Auftrag gefunden wurde, wird eine 404-Fehlermeldung zurückgegeben
+    if not auftrag:
+        raise HTTPException(status_code=404, detail="Auftrag nicht gefunden")
+
+    nachricht = "Ski fertig bearbeitet: Ski IDs {}".format(daten.ski_ids)
+    auftragSchema = AuftragSchema.model_validate(auftrag)
+    # Ergebnis der Fertig-Mail, für den Hinweis auf der Scanner-Seite
+    mail: MailStatus = None
+
+    if alleSkiFertig:
+        nachricht = " Alle Ski sind fertig bearbeitet."
+        if not daten.mail:
+            nachricht = " Alle Ski sind fertig bearbeitet (ohne Mail)."
+        elif not crud_skiservice.fertig_mail_faellig(auftrag):
+            # Einstellung "Service + Bindung": die Mail geht erst nach der letzten Bindungsprüfung raus
+            nachricht += " Fertig-Mail folgt nach der Bindungsprüfung."
+        else:
+            mail, text = _fertig_mail(db, auftragSchema)
+            nachricht += text
+    return auftragSchema, mail, nachricht
 
 
 @router.post("/skifertig", response_model=AuftragMitMail, dependencies=[Depends(recht("skiservice.status"))])
@@ -78,31 +107,8 @@ async def skifertig(AuftragSkiFertig: AuftragSkiFertigSchema, db: Session = Depe
     """
     Endpoint, der aufgerufen wird, wenn ein Ski fertig bearbeitet ist.
     """
-
-    auftrag, alleSkiFertig = crud_skiservice.setzeSkiFertig(db, AuftragSkiFertig.id, AuftragSkiFertig.ski_ids)
-
-    nachricht = "Es wurde nicht alles sauber übergeben"
-    
-    # Wen kein Auftrag gefunden wurde, wird eine 404-Fehlermeldung zurückgegeben
-    if not auftrag:
-        raise HTTPException(status_code=404, detail="Auftrag nicht gefunden")
-    
-    nachricht = "Ski fertig bearbeitet: Ski IDs {}".format(AuftragSkiFertig.ski_ids)
-
-    auftragSchema = AuftragSchema.model_validate(auftrag)
-    # Ergebnis der Fertig-Mail, für den Hinweis auf der Scanner-Seite
-    mail: MailStatus = None
-
-    if alleSkiFertig:
-        nachricht = " Alle Ski sind fertig bearbeitet."
-        if not AuftragSkiFertig.mail:
-            nachricht = " Alle Ski sind fertig bearbeitet (ohne Mail)."
-        elif not crud_skiservice.fertig_mail_faellig(auftrag):
-            # Einstellung "Service + Bindung": die Mail geht erst nach der letzten Bindungsprüfung raus
-            nachricht += " Fertig-Mail folgt nach der Bindungsprüfung."
-        else:
-            mail, text = await _fertig_mail(db, auftrag, auftragSchema)
-            nachricht += text
+    # async wegen des Broadcasts: alles mit Datenbank muss in den Threadpool, sonst blockiert es die ganze API
+    auftragSchema, mail, nachricht = await run_in_threadpool(_skifertig, db, AuftragSkiFertig)
 
     await scanner_manager.sende_data_broadcast(ScannerWebSocketMessage(
         message=nachricht,
@@ -110,39 +116,44 @@ async def skifertig(AuftragSkiFertig: AuftragSkiFertigSchema, db: Session = Depe
         scannername=None,
         ski_id=None,
         service_id=AuftragSkiFertig.id,
-        data=auftragSchema if auftrag else None,
+        data=auftragSchema,
         mail=mail,
     ))
 
     # Auftrag, ergänzt um das Ergebnis der Mail
     return AuftragMitMail(**dict(auftragSchema), mail=mail)
 
-@router.post("/bindungfertig", response_model=BindungFertigAntwort, dependencies=[Depends(recht("skiservice.status"))])
-async def bindungfertig(SkisChecked: SkiBindungFertigSchema, db: Session = Depends(get_db)):
-    """
-    Endpunkt der eine Bindung auf geprüft setzt
-    """
-    auftrag_ids = crud_skiservice.setzeBindungGeprueft(db, SkisChecked.ski_ids)
 
-    if not auftrag_ids:
-        raise HTTPException(status_code=404, detail="Keine Skis gefunden")
-
-    # Ergebnis der Fertig-Mail, für den Hinweis auf der Scanner-Seite (bei mehreren Aufträgen das erste)
-    antwort_mail: MailStatus = None
-
-    # Wie beim Fertigstellen: Statusmeldung ohne Scannername, damit andere Tablets
-    # und das Werkstatt-Dashboard gleich neu laden
-    for auftrag_id in auftrag_ids:
+def _bindungfertig(db: Session, ski_ids: list[int]) -> list[tuple[int, MailStatus, str]]:
+    """Datenbank und Mails zu /bindungfertig, läuft im Threadpool. Je Auftrag ID, Mail-Status und Meldung."""
+    ergebnis = []
+    for auftrag_id in crud_skiservice.setzeBindungGeprueft(db, ski_ids):
         nachricht = "Bindung geprüft"
         mail: MailStatus = None
         auftrag = crud_skiservice.getSkiserviceAuftrag(db, auftrag_id)
         # Bei Einstellung "Service + Bindung" geht die Fertig-Mail nach der letzten Bindungsprüfung raus,
         # sonst wurde sie schon beim Fertigstellen gesendet (benachrichtigt) und hier passiert nichts
         if auftrag is not None and crud_skiservice.fertig_mail_faellig(auftrag):
-            mail, text = await _fertig_mail(db, auftrag, AuftragSchema.model_validate(auftrag))
+            mail, text = _fertig_mail(db, AuftragSchema.model_validate(auftrag))
             if mail is not None:
                 nachricht += "." + text
-        antwort_mail = antwort_mail or mail
+        ergebnis.append((auftrag_id, mail, nachricht))
+    return ergebnis
+
+
+@router.post("/bindungfertig", response_model=BindungFertigAntwort, dependencies=[Depends(recht("skiservice.status"))])
+async def bindungfertig(SkisChecked: SkiBindungFertigSchema, db: Session = Depends(get_db)):
+    """
+    Endpunkt der eine Bindung auf geprüft setzt
+    """
+    ergebnis = await run_in_threadpool(_bindungfertig, db, SkisChecked.ski_ids)
+
+    if not ergebnis:
+        raise HTTPException(status_code=404, detail="Keine Skis gefunden")
+
+    # Wie beim Fertigstellen: Statusmeldung ohne Scannername, damit andere Tablets
+    # und das Werkstatt-Dashboard gleich neu laden
+    for auftrag_id, mail, nachricht in ergebnis:
         await scanner_manager.sende_data_broadcast(ScannerWebSocketMessage(
             message=nachricht,
             success=True,
@@ -150,15 +161,16 @@ async def bindungfertig(SkisChecked: SkiBindungFertigSchema, db: Session = Depen
             mail=mail,
         ))
 
-    return BindungFertigAntwort(mail=antwort_mail)
+    # Ergebnis der Fertig-Mail, für den Hinweis auf der Scanner-Seite (bei mehreren Aufträgen das erste)
+    return BindungFertigAntwort(mail=next((mail for _, mail, _ in ergebnis if mail), None))
 
 @router.get("/preise", response_model=list[SkiServicePreiseSchema])
-async def get_preise(db: Session = Depends(get_db)):
+def get_preise(db: Session = Depends(get_db)):
     preise = crud_skiservicepreis.get_ski_service_preise(db)
     return preise
 
 @router.post("/preise", response_model=SkiServicePreiseSchema, dependencies=[Depends(recht("preise.verwalten"))])
-async def create_preis(preis: SkiServicePreiseBase, db: Session = Depends(get_db)):
+def create_preis(preis: SkiServicePreiseBase, db: Session = Depends(get_db)):
     try:
         return crud_skiservicepreis.create_ski_service_preis(db, preis)
     except crud_skiservicepreis.KeinServiceKonflikt as e:
@@ -167,7 +179,7 @@ async def create_preis(preis: SkiServicePreiseBase, db: Session = Depends(get_db
         raise HTTPException(status_code=409, detail=str(e))
 
 @router.patch("/preise/{preis_id}", response_model=SkiServicePreiseSchema, dependencies=[Depends(recht("preise.verwalten"))])
-async def aendere_preis(preis_id: int, daten: SkiServicePreisUpdate, db: Session = Depends(get_db)):
+def aendere_preis(preis_id: int, daten: SkiServicePreisUpdate, db: Session = Depends(get_db)):
     """
     Ändert Name und/oder Preis eines Service. Bestehende Aufträge behalten Name und Preis.
     """
@@ -182,7 +194,7 @@ async def aendere_preis(preis_id: int, daten: SkiServicePreisUpdate, db: Session
     return preis
 
 @router.get("/preise/{preis_id}/verwendung", response_model=SkiServicePreisVerwendung)
-async def preis_verwendung(preis_id: int, db: Session = Depends(get_db)):
+def preis_verwendung(preis_id: int, db: Session = Depends(get_db)):
     """
     Wie viele Ski den Service verknüpfen. Nur ein unbenutzter Service kann gelöscht werden.
     """
@@ -191,7 +203,7 @@ async def preis_verwendung(preis_id: int, db: Session = Depends(get_db)):
     return crud_skiservicepreis.verwendung(db, preis_id)
 
 @router.patch("/preise/{preis_id}/archiviert", response_model=SkiServicePreiseSchema, dependencies=[Depends(recht("preise.verwalten"))])
-async def archiviere_preis(preis_id: int, daten: SkiServicePreisArchivieren, db: Session = Depends(get_db)):
+def archiviere_preis(preis_id: int, daten: SkiServicePreisArchivieren, db: Session = Depends(get_db)):
     """
     Archiviert einen Service oder stellt ihn wieder her. Archiviert ist er nicht mehr wählbar,
     bestehende Ski bleiben mit ihm verknüpft.
@@ -206,7 +218,7 @@ async def archiviere_preis(preis_id: int, daten: SkiServicePreisArchivieren, db:
     return ergebnis
 
 @router.delete("/preise/{preis_id}", response_model=Erfolg, dependencies=[Depends(recht("preise.verwalten"))])
-async def loesche_preis(preis_id: int, db: Session = Depends(get_db)):
+def loesche_preis(preis_id: int, db: Session = Depends(get_db)):
     """
     Löscht einen Service endgültig. Geht nur, wenn kein Ski ihn verknüpft, sonst archivieren.
     Der aktuelle Bindungsservice kann nicht gelöscht werden.
@@ -223,7 +235,7 @@ async def loesche_preis(preis_id: int, db: Session = Depends(get_db)):
     return Erfolg(success=True)
 
 @router.post("/neu", response_model=AuftragSchema, dependencies=[Depends(recht("skiservice.anlegen"))])
-async def erstelle_auftrag(auftrag: AuftragCreateSchema, hintergrundProzess: BackgroundTasks, db: Session = Depends(get_db)):
+def erstelle_auftrag(auftrag: AuftragCreateSchema, hintergrundProzess: BackgroundTasks, db: Session = Depends(get_db)):
     """
     Erstellt einen neuen Skiservice-Auftrag.
     """
@@ -243,7 +255,7 @@ async def erstelle_auftrag(auftrag: AuftragCreateSchema, hintergrundProzess: Bac
     return skiauftrag
 
 @router.post("/bindungsservice", response_model=SkiServicePreiseSchema, dependencies=[Depends(recht("preise.verwalten"))])
-async def set_bindungsservice(bindungsserviceid: int, db: Session = Depends(get_db)):
+def set_bindungsservice(bindungsserviceid: int, db: Session = Depends(get_db)):
     """
     Setzt den Bindungsservice für einen Skiservice-Auftrag.
     """

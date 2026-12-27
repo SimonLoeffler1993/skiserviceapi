@@ -3,7 +3,9 @@ from datetime import datetime
 
 from PIL import Image, ImageDraw, ImageFont
 import os
+import socket
 from brother_ql import BrotherQLRaster, create_label
+from brother_ql.backends import network as drucker_netzwerk
 from brother_ql.backends.helpers import send
 from brother_ql.labels import ALL_LABELS
 import logging
@@ -17,6 +19,26 @@ logger = logging.getLogger(__name__)
 
 # Github
 # https://github.com/pklaus/brother_ql
+
+# Ohne Grenze wartet das Verbinden mit einem ausgeschalteten Drucker rund zwei Minuten und belegt so lange einen
+# der Plätze aus app/core/auslastung.py
+DRUCKER_VERBINDEN_SEKUNDEN = 5
+
+
+class _NetzwerkDrucker(drucker_netzwerk.BrotherQLBackendNetwork):
+    """Netzwerkanbindung von brother_ql, nur mit Zeitlimit beim Verbinden (die Bibliothek hat dafür keine Option)."""
+
+    def __init__(self, device_specifier):
+        self.read_timeout = 0.01
+        self.strategy = "socket_timeout"
+        host, _, port = str(device_specifier).removeprefix("tcp://").partition(":")
+        self.s = socket.create_connection((host, int(port or 9100)), timeout=DRUCKER_VERBINDEN_SEKUNDEN)
+        self.s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        self.s.settimeout(self.read_timeout)
+
+
+# send() holt sich die Klasse aus dem Modul
+drucker_netzwerk.BrotherQLBackendNetwork = _NetzwerkDrucker
 
 def px2mm(px, dpi=300):
     return px * 25.4 / dpi

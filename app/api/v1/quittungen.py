@@ -32,7 +32,7 @@ lexware_api = LexwareAPI()
 logger = logging.getLogger(__name__)
 
 @router.get("/lexware/belege", response_model=LexwareBelegSeite, response_model_exclude_unset=True)
-async def get_lexware_belege(
+def get_lexware_belege(
         page: Optional[int] = Query(default=0, description="Seitenzahl für die Paginierung der Belege von Lexware, beginnend bei 0")
     ):
     """
@@ -48,7 +48,7 @@ async def get_lexware_belege(
         raise HTTPException(status_code=e.response.status_code, detail=str(e))
 
 @router.get("/lexware/{lex_quittung_id}", response_model=LexwareBezahlstatus, response_model_exclude_unset=True)
-async def get_lexware_quittung(lex_quittung_id: str):
+def get_lexware_quittung(lex_quittung_id: str):
     """
     Holt den Bezahlstatus einer Quittung von Lexoffice anhand der Quittungs-ID.
     """
@@ -68,7 +68,7 @@ def liste_quittungen(saison: Optional[int] = None, db: Session = Depends(get_db)
     return quittungen_liste(db, saison)
 
 @router.get("/quittung/{quittung_id}", response_model=QuittungRead)
-async def get_quittung(quittung_id: int, bezahlinfo: bool = False, db: Session = Depends(get_db)):
+def get_quittung(quittung_id: int, bezahlinfo: bool = False, db: Session = Depends(get_db)):
     """
     Holt eine Quittung anhand der ID.
     mir bezahlinfo = True werden die Bezahlinformationen von Lexware mit abgefragt und in die Antwort integriert.
@@ -194,7 +194,7 @@ def sende_quittung_mail(quittung_id: int, anfrage: QuittungMailAnfrage, db: Sess
     return ergebnis
     
 @router.get("/quittung/{quittung_id}/json", response_model=QuittungOutSchema)
-async def get_quittung_json(quittung_id: int, db: Session = Depends(get_db)):
+def get_quittung_json(quittung_id: int, db: Session = Depends(get_db)):
     """
     Holt das JSON einer Quittung anhand der ID.
     """

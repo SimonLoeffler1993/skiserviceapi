@@ -14,10 +14,12 @@ from app.schemas.kasse import KasseBezahlenSchema, KasseHatBezahltSchema, Kassen
 from app.models.kunde import SkiKunde
 from app.models.quittung import Quittung, QuittungArtikel
 from app.models.handware import Handware
+from app.models.saison import Saison
+from app.db.sperre import sperre, sperre_alle
 from app.crud import saison as crud_saison
 from app.crud import quittung as crud_quittung
-from app.crud.skiservice import auftrag_abgeholt_anwenden
-from app.crud.saisonverleih import status_anwenden
+from app.crud.skiservice import auftrag_abgeholt_anwenden, auftrag_ladeoptionen
+from app.crud.saisonverleih import status_anwenden, verleih_ladeoptionen
 from app.services.lexware_sync import lexware_modus, rechnung_anlegen
 from app.services.quittung import material_bezeichnung, handware_gruppe
 
@@ -50,6 +52,7 @@ class KasseService:
         auftraege = (
             self.db.query(Auftrag)
             .filter(Auftrag.bezahlt == "nein", _ohne_quittung(Auftrag.quittung_id))
+            .options(*auftrag_ladeoptionen())
             .all()
         )
         return [self._auftrag_zu_kassenartikel(a) for a in auftraege]
@@ -106,6 +109,7 @@ class KasseService:
         verleih = (
             self.db.query(SaisonVerleih)
             .filter(or_(SaisonVerleih.Bezahlt.is_(None), SaisonVerleih.Bezahlt == False), _ohne_quittung(SaisonVerleih.QuittungID))
+            .options(*verleih_ladeoptionen())
             .all()
         )
         return [self._verleih_zu_kassenartikel(a) for a in verleih]
@@ -166,6 +170,13 @@ class KasseService:
         if not zuBezahlen.artikels:
             raise ValueError("Keine Artikel zum Bezahlen übergeben.")
 
+        # Vor der ersten Abfrage alles sperren, sonst zählt ein veralteter Stand (siehe app/db/sperre.py)
+        sperre(self.db, Auftrag.id, [a.id for a in zuBezahlen.artikels if a.service])
+        sperre(self.db, SaisonVerleih.ID, [a.id for a in zuBezahlen.artikels if a.verleih and not a.service])
+        sperre(self.db, Handware.ID, [a.id for a in zuBezahlen.artikels if a.handware and not a.service and not a.verleih])
+        if lexware_modus() != "rechnung":
+            # Für die Quittungsnummer. Im Modus "rechnung" nicht: die Sperre hielte sonst während der Anfrage an Lexware
+            sperre_alle(self.db, Saison.ID)
         aktuelle_Saison = crud_saison.get_AktuelleSaison(self.db)
         if aktuelle_Saison is None:
             raise ValueError("Keine aktuelle Saison gefunden.")

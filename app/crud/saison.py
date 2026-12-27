@@ -1,4 +1,5 @@
 from sqlalchemy.orm import Session
+from app.db.sperre import sperre_alle
 from app.models.saison import Saison
 from app.schemas.saison import SaisonErstellen
 from app.services import einstellungen
@@ -58,6 +59,7 @@ def get_all_saisons(db: Session):
 
 def erfasse_saison(db: Session, saison: SaisonErstellen):
     # Es darf nur eine aktuelle Saison geben
+    sperre_alle(db, Saison.ID)
     if saison.Verwendet == 1:
         db.query(Saison).filter(Saison.Verwendet == 1).update({Saison.Verwendet: 0})
 
