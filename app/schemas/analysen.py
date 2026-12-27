@@ -33,17 +33,27 @@ class Feld(StrEnum):
 class Kennzahl(StrEnum):
     """Die Schlüssel stehen in gespeicherten Auswertungen, Titel in services/analysen.py: KENNZAHLEN."""
     umsatz = "umsatz"
-    # Services
+    # Services an Kundenski
     positionen = "positionen"
+    bindungschecks = "bindungschecks"
+    leihski_services = "leihski_services"
     # Aufträge im Skiservice
     vorgaenge = "vorgaenge"
     verleihe = "verleihe"
+    # Materialzeilen der Verleihe
+    material = "material"
     kunden = "kunden"
     durchschnitt = "durchschnitt"
     je_position = "je_position"
     ski = "ski"
     ski_je_auftrag = "ski_je_auftrag"
     tage_bis_fertig = "tage_bis_fertig"
+
+
+class Teil(StrEnum):
+    """Der Saisonvergleich zeigt Skiservice (mit Bindungschecks und Leihski-Services) oder Verleih."""
+    skiservice = "skiservice"
+    verleih = "verleih"
 
 
 class FeldInfo(BaseModel):
@@ -122,20 +132,26 @@ class PivotErgebnis(BaseModel):
 class ZeitraumWerte(BaseModel):
     """
     Nur addierbare Werte: alles zählt in genau einem Zeitraum und einem Bereich. Durchschnitte rechnet das Center daraus.
-    Gezählt am Tag der Annahme, positionen_fertig und dauer_* am Tag der Fertigstellung.
+    Gezählt am Tag der Annahme, *_fertig und dauer_* am Tag der Fertigstellung.
     """
     umsatz: float = 0
-    # Services
+    # Alles zusammen, für die Zeilen je Bereich und Leistung
     positionen: int = 0
     positionen_fertig: int = 0
-    # Services, die Umsatz bringen können (ohne Leihski-Service)
-    positionen_umsatz: int = 0
-    # Aufträge und ihr Umsatz, nur Skiservice
+    # Services an Kundenski und Bindungschecks getrennt
+    services: int = 0
+    services_fertig: int = 0
+    umsatz_services: float = 0
+    bindungschecks: int = 0
+    bindungschecks_fertig: int = 0
+    umsatz_bindungschecks: float = 0
+    leihski_services: int = 0
+    # Aufträge und ihre verschiedenen Ski, nur Skiservice
     vorgaenge: int = 0
-    umsatz_auftraege: float = 0
-    verleihe: int = 0
-    # Verschiedene Ski, nur Skiservice
     ski: int = 0
+    verleihe: int = 0
+    # Materialzeilen der Verleihe
+    material: int = 0
     # Fertige Ski und ihre Kalendertage von der Annahme bis zur Fertigstellung
     dauer_ski: int = 0
     dauer_tage: int = 0
@@ -145,12 +161,15 @@ class VergleichWerte(ZeitraumWerte):
     kunden: int = 0
     # Angenommen, aber (am Stichtag) noch nicht fertig
     offen: int = 0
+    services_offen: int = 0
+    bindungschecks_offen: int = 0
     dauer_max: Optional[int] = None
     # Ski je Dauer in der Reihenfolge von SaisonVergleich.dauer_stufen
     dauer_stufen: list[int]
 
 
 class BereichWerte(ZeitraumWerte):
+    # Bindungschecks stehen hier beim Skiservice, sonst zählten ihre Aufträge doppelt
     bereich: str
 
 
@@ -179,6 +198,7 @@ class VergleichZeile(BaseModel):
 
 
 class SaisonVergleich(BaseModel):
+    teil: Teil
     dauer_stufen: list[str]
     saisons: list[VergleichSaison]
     # Letzter Tag jeder Woche "TT.MM.", gemeinsame Achse aller Saisons
