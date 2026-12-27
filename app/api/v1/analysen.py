@@ -8,7 +8,7 @@ from app.crud import analysen as crud_analysen
 from app.db.deps import get_db
 from app.schemas.analysebericht import AnalyseBericht
 from app.schemas.analysen import (MAX_VERGLEICH, AnalyseCreate, AnalyseKatalog, AnalyseRead, AnalyseUpdate, Feld,
-                                  PivotAnfrage, PivotErgebnis, SaisonVergleich)
+                                  PivotAnfrage, PivotErgebnis, SaisonVergleich, Teil)
 from app.schemas.antwort import Erfolg
 from app.services import analysebericht, analysen
 
@@ -34,9 +34,9 @@ def get_werte(feld: Feld, db: Session = Depends(get_db)):
     return analysen.feld_werte(db, feld)
 
 
-def _vergleich(db: Session, saisons: list[int], stichtag: bool) -> SaisonVergleich:
+def _vergleich(db: Session, saisons: list[int], stichtag: bool, teil: Teil) -> SaisonVergleich:
     try:
-        return analysen.vergleich(db, saisons, stichtag)
+        return analysen.vergleich(db, saisons, stichtag, teil)
     except analysen.AnalyseFehler as fehler:
         raise HTTPException(status_code=422, detail=str(fehler))
 
@@ -45,21 +45,22 @@ def _vergleich(db: Session, saisons: list[int], stichtag: bool) -> SaisonVerglei
 def get_vergleich(
     saison: list[int] = Query([], max_length=MAX_VERGLEICH, description="Leer: die aktuelle und die Vorsaison"),
     stichtag: bool = Query(False, description="Vorsaisons nur bis zum selben Kalendertag wie heute"),
+    teil: Teil = Query(Teil.skiservice, description="Skiservice (mit Bindungschecks und Leihski-Services) oder Verleih"),
     db: Session = Depends(get_db),
 ):
-    return _vergleich(db, saison, stichtag)
+    return _vergleich(db, saison, stichtag, teil)
 
 
 @router.get("/vergleich/xlsx", response_class=Response,
-            responses={200: {"content": {_XLSX: {}}, "description": "Saisonvergleich mit allen Zahlen als Excel-Datei"}})
+            responses={200: {"content": {_XLSX: {}}, "description": "Skiservice und Verleih mit allen Zahlen als Excel-Datei"}})
 def get_vergleich_xlsx(
     saison: list[int] = Query([], max_length=MAX_VERGLEICH, description="In dieser Reihenfolge stehen die Saisons in der Datei"),
     stichtag: bool = Query(False, description="Vorsaisons nur bis zum selben Kalendertag wie heute"),
     db: Session = Depends(get_db),
 ):
-    daten = _vergleich(db, saison, stichtag)
-    inhalt = analysen.vergleich_als_xlsx(daten, saison, stichtag)
-    namen = [s.Name for s in sorted(daten.saisons, key=lambda s: saison.index(s.ID) if saison else 0)]
+    teile = [_vergleich(db, saison, stichtag, teil) for teil in Teil]
+    inhalt = analysen.vergleich_als_xlsx(teile, saison, stichtag)
+    namen = [s.Name for s in sorted(teile[0].saisons, key=lambda s: saison.index(s.ID) if saison else 0)]
     return Response(content=inhalt, media_type=_XLSX, headers={
         "Content-Disposition": f'attachment; filename="{analysebericht.dateiname("saisonvergleich", namen, "xlsx")}"'})
 

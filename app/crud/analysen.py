@@ -11,7 +11,7 @@ from app.models.kunde import SkiKunde
 from app.models.materialski import EigenSki, SkiArt, VerleihSkiHersteller, VerleihSkiModell
 from app.models.materialskiservice import VerleihSkiService
 from app.models.ort import Ort
-from app.models.quittung import Quittung, QuittungArtikel
+from app.models.quittung import Quittung
 from app.models.saison import Saison
 from app.models.saisonverleih import SaisonVerleih, SaisonVerleihMaterial, SkiSaisonverleihPreise
 from app.models.skiservice import Auftrag, Ski
@@ -80,20 +80,6 @@ def leihski_service_zeilen(db: Session) -> list:
         .outerjoin(VerleihSkiHersteller, VerleihSkiHersteller.ID == VerleihSkiModell.Hersteller_ID)
         .all()
     )
-
-
-def handware_zeilen(db: Session, saison_ids: list[int] | None) -> list:
-    """Verkaufte Handware ohne stornierte Quittungen."""
-    abfrage = (
-        db.query(QuittungArtikel.Bezeichnung, QuittungArtikel.Preis, QuittungArtikel.Menge,
-                 Quittung.ID.label("quittung_id"), Quittung.Saison_ID, Quittung.Erstellt_Am,
-                 Quittung.Bezahlt, Quittung.Bezahlt_Am, *_ZAHLUNG)
-        .join(QuittungArtikel.quittung)
-        .filter(QuittungArtikel.Artikel_Kategorie == "Handware", Quittung.Storniert.is_(False))
-    )
-    if saison_ids is not None:
-        abfrage = abfrage.filter(Quittung.Saison_ID.in_(saison_ids))
-    return abfrage.all()
 
 
 def kunden_saisons(db: Session) -> list[tuple[int, str]]:

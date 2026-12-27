@@ -1,12 +1,14 @@
 """
 Analysen: Saisonvergleich und frei zusammengestellte Auswertung (Pivot).
 
-Grundlage beider sind Positionen, in der Anzeige „Services“: jeder Service und jeder Bindungscheck eines Ski, jeder
-Service an einem Leihski, jede Materialzeile eines Verleihs und jede verkaufte Handware. Gezählt wird der Auftragswert, bezahlt oder nicht; stornierte Quittungen zählen bei der
-Handware nicht. Rabatte gibt es in der Anwendung nicht. Beträge werden in Cent gerechnet.
+Grundlage beider sind Positionen: jeder Service und jeder Bindungscheck eines Ski, jeder Service an einem Leihski und
+jede Materialzeile eines Verleihs. In der Anzeige heißen nur die Services an Kundenski „Services“, die anderen werden
+je Bereich extra gezählt. Verkaufte Handware gehört nicht dazu. Gezählt wird der Auftragswert, bezahlt oder nicht.
+Rabatte gibt es in der Anwendung nicht. Beträge werden in Cent gerechnet.
 
 Ohne Mitarbeiter-Felder, das wäre eine Leistungskontrolle.
 """
+from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
@@ -26,7 +28,7 @@ from app.models.saison import Saison
 from app.services.kundenbericht import textdatum
 from app.schemas.analysen import (AnalyseKatalog, AnalyseKonfiguration, AnalyseRead, BereichWerte, Feld, FeldInfo,
                                   Kennzahl, KennzahlInfo, MonatWerte, PivotAnfrage, PivotErgebnis, PivotZeile,
-                                  SaisonVergleich, VergleichSaison, VergleichWerte, VergleichZeile, Zelle)
+                                  SaisonVergleich, Teil, VergleichSaison, VergleichWerte, VergleichZeile, ZeitraumWerte, Zelle)
 
 logger = logging.getLogger(__name__)
 
@@ -35,16 +37,20 @@ MAX_SPALTEN = 60
 
 OHNE_ANGABE = "ohne Angabe"
 KEIN_LEIHSKI = "kein Leihski"
-BINDUNGSCHECK = "Bindungscheck"
-SKISERVICE, LEIHSKI_SERVICE, SAISONVERLEIH, TAGESVERLEIH, HANDWARE = BEREICHE = (
-    "Skiservice", "Leihski-Service", "Saisonverleih", "Tagesverleih", "Handware")
+SKISERVICE, BINDUNGSCHECK, LEIHSKI_SERVICE, SAISONVERLEIH, TAGESVERLEIH = BEREICHE = (
+    "Skiservice", "Bindungscheck", "Leihski-Service", "Saisonverleih", "Tagesverleih")
+# Der Saisonvergleich zeigt immer nur einen Teil
+TEILE: dict[Teil, tuple[str, ...]] = {
+    Teil.skiservice: (SKISERVICE, BINDUNGSCHECK, LEIHSKI_SERVICE),
+    Teil.verleih: (SAISONVERLEIH, TAGESVERLEIH),
+}
 # Von der Annahme bis zur Fertigstellung, siehe _dauer_stufe
 DAUER_STUFEN = ("selber Tag", "1 Tag", "2 Tage", "3 Tage", "4–7 Tage", "über 7 Tage")
 
 _MONATE = ("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember")
 _WOCHENTAGE = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
 _VERLEIH_STATUS = {"vorbereitung": "in Vorbereitung", "vorbereitet": "vorbereitet", "unterwegs": "unterwegs", "zurueck": "zurück"}
-_STATUS = ("in Bearbeitung", "fertig", "abgeholt", *_VERLEIH_STATUS.values(), "verkauft", "erledigt")
+_STATUS = ("in Bearbeitung", "fertig", "abgeholt", *_VERLEIH_STATUS.values(), "erledigt")
 _BEZAHLSTATUS = ("offen", "bezahlt", "bezahlt (Fremdkasse)", "ohne Berechnung")
 
 
@@ -57,7 +63,7 @@ class Position:
     bereich: str
     # Saison-ID als Text wie in Auftrag.zu
     saison: Optional[str]
-    # Annahme, Beginn des Verleihs, Verkauf
+    # Annahme oder Beginn des Verleihs
     tag: Optional[date]
     # Fertigstellung, unterscheidet sich nur im Skiservice
     fertig_tag: Optional[date]
@@ -67,7 +73,7 @@ class Position:
     status: str
     bezahlstatus: str
     zahlungsart: str
-    # Nur Skiservice
+    # Nur Skiservice und Bindungscheck
     ski_id: Optional[int] = None
     # Diese Position steht für die Dauer des Ski: der Service, bei „Kein Service“ der Bindungscheck
     haupt: bool = False
@@ -85,10 +91,9 @@ class Position:
 
 @dataclass(slots=True)
 class Summe:
-    cent: int = 0
-    cent_auftraege: int = 0
-    positionen: int = 0
-    positionen_umsatz: int = 0
+    # Je Bereich
+    anzahl: Counter[str] = field(default_factory=Counter)
+    cents: Counter[str] = field(default_factory=Counter)
     # Mengen, damit Summen Aufträge, Kunden und Ski nicht doppelt zählen
     auftraege: set[str] = field(default_factory=set)
     verleihe: set[str] = field(default_factory=set)
@@ -101,16 +106,13 @@ class Summe:
 
     def dazu(self, p: Position, teil: bool = False) -> None:
         """teil: Tage und Monate, die später addiert werden. Dort zählt ein Ski nur mit seiner Hauptposition."""
-        self.cent += p.cent
-        self.positionen += 1
-        if p.bereich != LEIHSKI_SERVICE:
-            self.positionen_umsatz += 1
+        self.anzahl[p.bereich] += 1
+        self.cents[p.bereich] += p.cent
         if p.kunde_id is not None:
             self.kunden.add(p.kunde_id)
         if p.bereich in (SAISONVERLEIH, TAGESVERLEIH):
             self.verleihe.add(p.vorgang)
         if p.ski_id is not None:
-            self.cent_auftraege += p.cent
             self.auftraege.add(p.vorgang)
             self.ski.add(p.ski_id)
             self.offen(p)
@@ -119,8 +121,16 @@ class Summe:
 
     def offen(self, p: Position) -> None:
         """Auch ein noch offener Service sagt, dass es hier nicht nur um Bindungschecks geht."""
-        if p.ski_id is not None and p.leistung != BINDUNGSCHECK:
+        if p.bereich == SKISERVICE:
             self._mit_service = True
+
+    @property
+    def cent(self) -> int:
+        return self.cents.total()
+
+    @property
+    def material(self) -> int:
+        return self.anzahl[SAISONVERLEIH] + self.anzahl[TAGESVERLEIH]
 
     def dauern(self) -> list[int]:
         return [*self._dauer.values(), *(() if self._mit_service else self._dauer_bindung.values())]
@@ -141,17 +151,20 @@ def _anteil(wert: int, anzahl: int, stellen: int) -> Optional[float]:
 
 
 _WERT: dict[Kennzahl, Callable[[Summe], Optional[float]]] = {
-    Kennzahl.positionen: lambda s: s.positionen,
+    Kennzahl.positionen: lambda s: s.anzahl[SKISERVICE],
+    Kennzahl.bindungschecks: lambda s: s.anzahl[BINDUNGSCHECK],
+    Kennzahl.leihski_services: lambda s: s.anzahl[LEIHSKI_SERVICE],
     Kennzahl.vorgaenge: lambda s: len(s.auftraege),
     Kennzahl.verleihe: lambda s: len(s.verleihe),
+    Kennzahl.material: lambda s: s.material,
     Kennzahl.kunden: lambda s: len(s.kunden),
     Kennzahl.ski: lambda s: len(s.ski),
     Kennzahl.ski_je_auftrag: lambda s: _anteil(len(s.ski), len(s.auftraege), 2),
     Kennzahl.tage_bis_fertig: _tage_bis_fertig,
     Kennzahl.umsatz: lambda s: s.cent / 100,
     # In Cent gerundet
-    Kennzahl.je_position: lambda s: _euro_anteil(s.cent, s.positionen_umsatz),
-    Kennzahl.durchschnitt: lambda s: _euro_anteil(s.cent_auftraege, len(s.auftraege)),
+    Kennzahl.je_position: lambda s: _euro_anteil(s.cents[SKISERVICE], s.anzahl[SKISERVICE]),
+    Kennzahl.durchschnitt: lambda s: _euro_anteil(s.cents[SKISERVICE] + s.cents[BINDUNGSCHECK], len(s.auftraege)),
 }
 
 
@@ -165,21 +178,26 @@ class Vergleichssumme:
     """Dieselben Positionen nach beiden Tagen gezählt."""
     annahme: Summe = field(default_factory=Summe)
     fertig: Summe = field(default_factory=Summe)
-    offen: int = 0
+    # Je Bereich
+    offen: Counter[str] = field(default_factory=Counter)
 
     def zeitraum(self) -> dict[str, float]:
         """Felder von ZeitraumWerte."""
-        a, dauern = self.annahme, self.fertig.dauern()
-        return dict(umsatz=a.cent / 100, positionen=a.positionen, positionen_fertig=self.fertig.positionen,
-                    positionen_umsatz=a.positionen_umsatz, vorgaenge=len(a.auftraege), umsatz_auftraege=a.cent_auftraege / 100,
-                    verleihe=len(a.verleihe), ski=len(a.ski), dauer_ski=len(dauern), dauer_tage=sum(dauern))
+        a, f, dauern = self.annahme, self.fertig, self.fertig.dauern()
+        return dict(umsatz=a.cent / 100, positionen=a.anzahl.total(), positionen_fertig=f.anzahl.total(),
+                    services=a.anzahl[SKISERVICE], services_fertig=f.anzahl[SKISERVICE], umsatz_services=a.cents[SKISERVICE] / 100,
+                    bindungschecks=a.anzahl[BINDUNGSCHECK], bindungschecks_fertig=f.anzahl[BINDUNGSCHECK],
+                    umsatz_bindungschecks=a.cents[BINDUNGSCHECK] / 100, leihski_services=a.anzahl[LEIHSKI_SERVICE],
+                    vorgaenge=len(a.auftraege), ski=len(a.ski), verleihe=len(a.verleihe), material=a.material,
+                    dauer_ski=len(dauern), dauer_tage=sum(dauern))
 
     def werte(self) -> VergleichWerte:
         dauern = self.fertig.dauern()
         stufen = [0] * len(DAUER_STUFEN)
         for tage in dauern:
             stufen[_dauer_stufe(tage)] += 1
-        return VergleichWerte(**self.zeitraum(), kunden=len(self.annahme.kunden), offen=self.offen,
+        return VergleichWerte(**self.zeitraum(), kunden=len(self.annahme.kunden), offen=self.offen.total(),
+                              services_offen=self.offen[SKISERVICE], bindungschecks_offen=self.offen[BINDUNGSCHECK],
                               dauer_max=max(dauern, default=None), dauer_stufen=stufen)
 
 
@@ -227,7 +245,7 @@ def _service_positionen(db: Session, saison_ids: list[int] | None) -> Iterable[P
         bezahlstatus = _bezahlstatus(z.bezahlt == "ja", bool(z.bezahlt_fremdkasse))
         annahme = z.start_date.date() if z.start_date else None
         gemeinsam = dict(
-            bereich=SKISERVICE, saison=z.zu, tag=annahme,
+            saison=z.zu, tag=annahme,
             vorgang=f"S{z.auftrag_id}", status={"1": "fertig", "2": "abgeholt"}.get(z.wie, "in Bearbeitung"),
             bezahlstatus=bezahlstatus, zahlungsart=_zahlungsart(z, bezahlstatus), ski_id=z.ski_id, **_kunde(z),
         )
@@ -242,10 +260,10 @@ def _service_positionen(db: Session, saison_ids: list[int] | None) -> Iterable[P
         # „Kein Service“: nur der Bindungscheck zählt
         if not z.KeinService:
             # Heutiger Name der Leistung, damit umbenannte über die Saisons zusammenbleiben
-            yield Position(leistung=_text(z.leistung or z.service, "ohne Service"), cent=_cent(z.preis), haupt=True, **gemeinsam,
+            yield Position(bereich=SKISERVICE, leistung=_text(z.leistung or z.service, "ohne Service"), cent=_cent(z.preis), haupt=True, **gemeinsam,
                            **fertigstellung(z.status == 1 or z.wie in ("1", "2"), textdatum(z.fertig_date)))
         if z.bindung_check:
-            yield Position(leistung=BINDUNGSCHECK, cent=_cent(z.bindung_preis), haupt=bool(z.KeinService), **gemeinsam,
+            yield Position(bereich=BINDUNGSCHECK, leistung=BINDUNGSCHECK, cent=_cent(z.bindung_preis), haupt=bool(z.KeinService), **gemeinsam,
                            **fertigstellung(bool(z.bindung_status) or z.wie == "2", z.gepueft))
 
 
@@ -284,18 +302,6 @@ def _verleih_positionen(db: Session, saison_ids: list[int] | None) -> Iterable[P
         )
 
 
-def _handware_positionen(db: Session, saison_ids: list[int] | None) -> Iterable[Position]:
-    for z in crud.handware_zeilen(db, saison_ids):
-        # Im Lexware-Modus "rechnung" steht nur das Bezahldatum der Kasse an der Quittung
-        bezahlstatus = _bezahlstatus(bool(z.Bezahlt) or z.Bezahlt_Am is not None, False)
-        yield Position(
-            bereich=HANDWARE, saison=None if z.Saison_ID is None else str(z.Saison_ID), tag=z.Erstellt_Am, fertig_tag=z.Erstellt_Am,
-            leistung=_text(z.Bezeichnung), cent=_cent(z.Preis) * (1 if z.Menge is None else z.Menge),
-            vorgang=f"Q{z.quittung_id}", status="verkauft",
-            bezahlstatus=bezahlstatus, zahlungsart=_zahlungsart(z, bezahlstatus),
-        )
-
-
 def _jahre_verschieben(tag: date, jahre: int) -> date:
     try:
         return tag.replace(year=tag.year + jahre)
@@ -317,14 +323,14 @@ def _stichtage(saisons: list[Saison], heute: date) -> dict[str, date]:
     return {str(s.ID): _jahre_verschieben(heute, s.Start.year - neueste.Start.year) for s in mit_start}
 
 
-def _lade(db: Session, alle: list[Saison], saison_ids: list[int] | None) -> list[Position]:
-    """Alle Positionen der Saisons. alle: sämtliche Saisons, älteste zuerst."""
-    return [
-        *_service_positionen(db, saison_ids),
-        *_leihski_service_positionen(db, alle, saison_ids),
-        *_verleih_positionen(db, saison_ids),
-        *_handware_positionen(db, saison_ids),
-    ]
+def _lade(db: Session, alle: list[Saison], saison_ids: list[int] | None, teil: Optional[Teil] = None) -> list[Position]:
+    """Alle Positionen der Saisons, auf Wunsch nur eines Teils. alle: sämtliche Saisons, älteste zuerst."""
+    positionen: list[Position] = []
+    if teil != Teil.verleih:
+        positionen += [*_service_positionen(db, saison_ids), *_leihski_service_positionen(db, alle, saison_ids)]
+    if teil != Teil.skiservice:
+        positionen += _verleih_positionen(db, saison_ids)
+    return positionen
 
 
 def _bis_stichtag(positionen: Iterable[Position], stichtage: dict[str, date], nach_fertig: bool) -> Iterable[Position]:
@@ -398,7 +404,7 @@ FELDER: dict[Feld, tuple[str, str]] = {
     Feld.woche: ("Kalenderwoche", "Zeit"),
     Feld.wochentag: ("Wochentag", "Zeit"),
     Feld.bereich: ("Bereich", "Vorgang"),
-    Feld.leistung: ("Leistung / Artikel", "Vorgang"),
+    Feld.leistung: ("Leistung", "Vorgang"),
     Feld.status: ("Status", "Vorgang"),
     Feld.bezahlstatus: ("Bezahlstatus", "Vorgang"),
     Feld.zahlungsart: ("Zahlungsart", "Vorgang"),
@@ -415,8 +421,11 @@ FELDER: dict[Feld, tuple[str, str]] = {
 # Kennzahl -> (Titel, Euro, Nachkommastellen ohne Euro)
 KENNZAHLEN: dict[Kennzahl, tuple[str, bool, int]] = {
     Kennzahl.positionen: ("Services", False, 0),
+    Kennzahl.bindungschecks: ("Bindungschecks", False, 0),
+    Kennzahl.leihski_services: ("Leihski-Services", False, 0),
     Kennzahl.vorgaenge: ("Aufträge", False, 0),
     Kennzahl.verleihe: ("Verleihe", False, 0),
+    Kennzahl.material: ("Verliehenes Material", False, 0),
     Kennzahl.kunden: ("Kunden", False, 0),
     Kennzahl.ski: ("Ski (Skiservice)", False, 0),
     Kennzahl.ski_je_auftrag: ("Ø Ski je Auftrag", False, 2),
@@ -565,8 +574,8 @@ def feld_werte(db: Session, feld: Feld) -> list[str]:
     return [text for _, text in sorted({wert(p) for p in _lade(db, alle, None)})]
 
 
-def vergleich(db: Session, saison_ids: list[int], stichtag: bool) -> SaisonVergleich:
-    """Ohne saison_ids die aktuelle und die Vorsaison."""
+def vergleich(db: Session, saison_ids: list[int], stichtag: bool, teil: Teil) -> SaisonVergleich:
+    """Skiservice oder Verleih. Ohne saison_ids die aktuelle und die Vorsaison."""
     alle = crud.alle_saisons(db)
     saisons = [s for s in alle if s.ID in saison_ids] if saison_ids else _letzte(alle, 2)
     if saison_ids and len(saisons) != len(set(saison_ids)):
@@ -588,13 +597,16 @@ def vergleich(db: Session, saison_ids: list[int], stichtag: bool) -> SaisonVergl
     je_tag: list[dict[tuple[date, str], Vergleichssumme]] = [{} for _ in saisons]
     je_monat: list[dict[int, Vergleichssumme]] = [{} for _ in saisons]
 
-    for p in _bis_stichtag(_lade(db, alle, [s.ID for s in saisons]), stichtage, nach_fertig=False):
+    for p in _bis_stichtag(_lade(db, alle, [s.ID for s in saisons], teil), stichtage, nach_fertig=False):
         i = nr[p.saison]
-        summen = [gesamt[i], bereiche.setdefault(p.bereich, neu())[i], leistungen.setdefault((p.bereich, p.leistung), neu())[i]]
+        summen = [gesamt[i], bereiche.setdefault(p.bereich, neu())[i]]
+        # Unter dem Bindungscheck gibt es nichts aufzuteilen
+        if p.bereich != BINDUNGSCHECK:
+            summen.append(leistungen.setdefault((p.bereich, p.leistung), neu())[i])
         for summe in summen:
             summe.annahme.dazu(p)
             if p.offen:
-                summe.offen += 1
+                summe.offen[p.bereich] += 1
                 summe.fertig.offen(p)
             else:
                 summe.fertig.dazu(p)
@@ -602,11 +614,13 @@ def vergleich(db: Session, saison_ids: list[int], stichtag: bool) -> SaisonVergl
             ohne_datum += 1
         if neueste is None or not saisons[i].Start:
             continue
+        # Ein Auftrag mit Service und Bindungscheck soll beim Addieren der Bereiche nur einmal zählen
+        bereich = SKISERVICE if p.bereich == BINDUNGSCHECK else p.bereich
         for tag, art in ((p.tag, "annahme"), (p.fertig_tag, "fertig")):
             if tag is None:
                 continue
             tag = _jahre_verschieben(_im_rahmen(tag, saisons[i]), neueste.Start.year - saisons[i].Start.year)
-            for summe in (je_tag[i].setdefault((tag, p.bereich), Vergleichssumme()), je_monat[i].setdefault(tag.month, Vergleichssumme())):
+            for summe in (je_tag[i].setdefault((tag, bereich), Vergleichssumme()), je_monat[i].setdefault(tag.month, Vergleichssumme())):
                 getattr(summe, art).dazu(p, teil=True)
 
     wochen, verlaeufe = _verlauf(saisons, neueste, je_tag, stichtage, heute)
@@ -616,6 +630,7 @@ def vergleich(db: Session, saison_ids: list[int], stichtag: bool) -> SaisonVergl
         return tag if tag is not None and (s.Ende is None or tag < s.Ende) else None
 
     return SaisonVergleich(
+        teil=teil,
         dauer_stufen=list(DAUER_STUFEN),
         saisons=[
             VergleichSaison(ID=s.ID, Name=s.Name, bis=bis(s), gesamt=gesamt[i].werte(), verlauf=verlaeufe[i],
@@ -627,7 +642,7 @@ def vergleich(db: Session, saison_ids: list[int], stichtag: bool) -> SaisonVergl
         bereiche=[VergleichZeile(bereich=b, werte=[s.werte() for s in bereiche[b]]) for b in BEREICHE if b in bereiche],
         leistungen=[
             VergleichZeile(bereich=b, leistung=l, werte=[s.werte() for s in summen])
-            for (b, l), summen in sorted(leistungen.items(), key=lambda e: (BEREICHE.index(e[0][0]), -e[1][-1].annahme.positionen, e[0][1].casefold()))
+            for (b, l), summen in sorted(leistungen.items(), key=lambda e: (BEREICHE.index(e[0][0]), -e[1][-1].annahme.anzahl.total(), e[0][1].casefold()))
         ],
         ohne_datum=ohne_datum,
     )
@@ -740,32 +755,73 @@ def _cent_genau(euro: float) -> int:
 
 # Spalten im Excel des Saisonvergleichs: (Titel, Zahlenformat, Wert). Durchschnitte wie im Center (vergleich/groesse.ts)
 _Spalte = tuple[str, str, Callable[[Any], Optional[float]]]
-_SERVICES_FERTIG: _Spalte = ("Services nach Fertigstellung", _ZAHL, lambda w: w.positionen_fertig)
-_SERVICES_ANNAHME: _Spalte = ("Services nach Annahme", _ZAHL, lambda w: w.positionen)
-_OFFEN: _Spalte = ("davon noch offen", _ZAHL, lambda w: w.offen)
 _AUFTRAEGE: _Spalte = ("Aufträge", _ZAHL, lambda w: w.vorgaenge)
 _VERLEIHE: _Spalte = ("Verleihe", _ZAHL, lambda w: w.verleihe)
+_MATERIAL: _Spalte = ("Verliehenes Material", _ZAHL, lambda w: w.material)
 _SKI: _Spalte = ("Ski (Skiservice)", _ZAHL, lambda w: w.ski)
 _TAGE: _Spalte = ("Ø Tage bis fertig", f"{_ZAHL}.0", lambda w: _anteil(w.dauer_tage, w.dauer_ski, 1))
+_KUNDEN: _Spalte = ("Kunden", _ZAHL, lambda w: w.kunden)
 _UMSATZ: _Spalte = ("Umsatz", _EURO, lambda w: w.umsatz)
-_UEBERSICHT: list[_Spalte] = [
-    _SERVICES_FERTIG, _SERVICES_ANNAHME, _OFFEN, _AUFTRAEGE, _SKI,
-    ("Ø Ski je Auftrag", f"{_ZAHL}.00", lambda w: _anteil(w.ski, w.vorgaenge, 2)),
-    _TAGE, ("Längste Dauer in Tagen", _ZAHL, lambda w: w.dauer_max), _VERLEIHE, ("Kunden", _ZAHL, lambda w: w.kunden), _UMSATZ,
-    ("Ø Umsatz je Service", _EURO, lambda w: _euro_anteil(_cent_genau(w.umsatz), w.positionen_umsatz)),
-    ("Ø Umsatz je Auftrag", _EURO, lambda w: _euro_anteil(_cent_genau(w.umsatz_auftraege), w.vorgaenge)),
-]
+_SERVICES: list[_Spalte] = [
+    ("Services nach Fertigstellung", _ZAHL, lambda w: w.services_fertig), ("Services nach Annahme", _ZAHL, lambda w: w.services)]
+_BINDUNGSCHECKS: list[_Spalte] = [
+    ("Bindungschecks nach Fertigstellung", _ZAHL, lambda w: w.bindungschecks_fertig),
+    ("Bindungschecks nach Annahme", _ZAHL, lambda w: w.bindungschecks)]
+_LEIHSKI_SERVICES: _Spalte = ("Leihski-Services", _ZAHL, lambda w: w.leihski_services)
+_UMSATZ_GETRENNT: list[_Spalte] = [
+    ("Umsatz Services", _EURO, lambda w: w.umsatz_services), ("Umsatz Bindungschecks", _EURO, lambda w: w.umsatz_bindungschecks)]
+_UEBERSICHT: dict[Teil, list[_Spalte]] = {
+    Teil.skiservice: [
+        *_SERVICES, ("Services noch offen", _ZAHL, lambda w: w.services_offen),
+        *_BINDUNGSCHECKS, ("Bindungschecks noch offen", _ZAHL, lambda w: w.bindungschecks_offen),
+        *_UMSATZ_GETRENNT, _LEIHSKI_SERVICES, _AUFTRAEGE, _SKI,
+        ("Ø Ski je Auftrag", f"{_ZAHL}.00", lambda w: _anteil(w.ski, w.vorgaenge, 2)),
+        _TAGE, ("Längste Dauer in Tagen", _ZAHL, lambda w: w.dauer_max), _KUNDEN,
+        ("Ø Umsatz je Service", _EURO, lambda w: _euro_anteil(_cent_genau(w.umsatz_services), w.services)),
+        ("Ø Umsatz je Auftrag", _EURO, lambda w: _euro_anteil(_cent_genau(w.umsatz), w.vorgaenge)),
+    ],
+    Teil.verleih: [
+        _VERLEIHE, _MATERIAL, _KUNDEN, _UMSATZ,
+        ("Ø Umsatz je Verleih", _EURO, lambda w: _euro_anteil(_cent_genau(w.umsatz), w.verleihe)),
+    ],
+}
+# Je Bereich und Leistung. Die erste Spalte und der Umsatz bekommen eine Veränderung
+_JE_LEISTUNG: dict[Teil, list[_Spalte]] = {
+    Teil.skiservice: [
+        ("Anzahl nach Fertigstellung", _ZAHL, lambda w: w.positionen_fertig), ("Anzahl nach Annahme", _ZAHL, lambda w: w.positionen),
+        ("davon noch offen", _ZAHL, lambda w: w.offen), _AUFTRAEGE, _TAGE, _UMSATZ,
+    ],
+    Teil.verleih: [_MATERIAL, _VERLEIHE, _UMSATZ],
+}
+_JE_WOCHE: dict[Teil, list[_Spalte]] = {
+    Teil.skiservice: [*_SERVICES, *_BINDUNGSCHECKS, _LEIHSKI_SERVICES, _AUFTRAEGE, _SKI, _TAGE, *_UMSATZ_GETRENNT],
+    Teil.verleih: [_VERLEIHE, _MATERIAL, _UMSATZ],
+}
+_TEIL_NAME = {Teil.skiservice: "Skiservice", Teil.verleih: "Verleih"}
 _PROZENT = "0.0%"
 
 
-def vergleich_als_xlsx(daten: SaisonVergleich, reihenfolge: list[int], stichtag: bool) -> bytes:
-    """Alle Zahlen des Saisonvergleichs. reihenfolge: Saison-IDs wie im Center von links nach rechts, die Veränderung gilt zur ersten."""
+def _zusammen(eintraege: list[BereichWerte]) -> ZeitraumWerte:
+    return ZeitraumWerte(**{f: sum(getattr(e, f) for e in eintraege) for f in ZeitraumWerte.model_fields})
+
+
+def vergleich_als_xlsx(teile: list[SaisonVergleich], reihenfolge: list[int], stichtag: bool) -> bytes:
+    """Alle Zahlen des Saisonvergleichs, Skiservice und Verleih auf eigenen Blättern. reihenfolge: Saison-IDs wie im Center von links nach rechts, die Veränderung gilt zur ersten."""
+    mappe = Workbook()
+    mappe.remove(mappe.active)
+    for daten in teile:
+        _teil_blaetter(mappe, daten, reihenfolge, stichtag)
+    puffer = BytesIO()
+    mappe.save(puffer)
+    return puffer.getvalue()
+
+
+def _teil_blaetter(mappe: Workbook, daten: SaisonVergleich, reihenfolge: list[int], stichtag: bool) -> None:
+    teil, name_teil = daten.teil, _TEIL_NAME[daten.teil]
     # Stelle in den Wertelisten je Saison
     stellen = sorted(range(len(daten.saisons)), key=lambda i: reihenfolge.index(daten.saisons[i].ID) if daten.saisons[i].ID in reihenfolge else i)
     namen = [daten.saisons[i].Name for i in stellen]
     mit_vergleich = len(stellen) == 2
-    mappe = Workbook()
-    mappe.remove(mappe.active)
 
     def blatt_anlegen(titel: str, links: list[str], spalten: list[str], hinweis: str = ""):
         blatt = mappe.create_sheet(titel)
@@ -794,51 +850,53 @@ def vergleich_als_xlsx(daten: SaisonVergleich, reihenfolge: list[int], stichtag:
     def veraenderung(alt: Optional[float], neu: Optional[float]) -> tuple[Optional[float], str]:
         return (None if neu is None or not alt else (neu - alt) / abs(alt)), _PROZENT
 
-    blatt = blatt_anlegen("Übersicht", ["Kennzahl"], [*namen, *(["Veränderung"] if mit_vergleich else [])],
-                          f"{daten.ohne_datum} Services haben kein Datum. Sie fehlen im Blatt Wochen." if daten.ohne_datum else "")
-    for zeile, (titel, format_, wert) in enumerate(_UEBERSICHT, start=7):
+    blatt = blatt_anlegen(name_teil, ["Kennzahl"], [*namen, *(["Veränderung"] if mit_vergleich else [])],
+                          f"{daten.ohne_datum} Einträge haben kein Datum. Sie fehlen im Blatt Wochen." if daten.ohne_datum else "")
+    for zeile, (titel, format_, wert) in enumerate(_UEBERSICHT[teil], start=7):
         werte = [wert(daten.saisons[i].gesamt) for i in stellen]
         schreiben(blatt, zeile, [titel], [*((w, format_) for w in werte), *([veraenderung(*werte)] if mit_vergleich else [])])
 
-    spalten = [_SERVICES_FERTIG, _SERVICES_ANNAHME, _OFFEN, _AUFTRAEGE, _VERLEIHE, _TAGE, _UMSATZ]
-    blatt = blatt_anlegen("Leistungen", ["Bereich", "Leistung"], [
+    spalten = _JE_LEISTUNG[teil]
+    verglichen = (spalten[0], _UMSATZ)
+    blatt = blatt_anlegen(f"{name_teil} Leistungen", ["Bereich", "Leistung"], [
         *(f"{name} · {titel}" for name in namen for titel, _, _ in spalten),
-        *([f"Veränderung · {titel}" for titel, _, _ in (_SERVICES_FERTIG, _UMSATZ)] if mit_vergleich else []),
-    ], "Fett: Summe des Bereichs. Aufträge und Verleihe können bei mehreren Leistungen vorkommen und lassen sich nicht zusammenzählen.")
+        *([f"Veränderung · {titel}" for titel, _, _ in verglichen] if mit_vergleich else []),
+    ], "Fett: Summe des Bereichs. " + ("Aufträge" if teil == Teil.skiservice else "Verleihe") + " können bei mehreren Leistungen vorkommen und lassen sich nicht zusammenzählen.")
     zeile = 7
     for bereich in daten.bereiche:
         for z in [bereich, *(l for l in daten.leistungen if l.bereich == bereich.bereich)]:
             werte = [z.werte[i] for i in stellen]
             schreiben(blatt, zeile, [z.bereich, z.leistung or "Summe"], [
                 *((wert(w), format_) for w in werte for _, format_, wert in spalten),
-                *([veraenderung(*map(wert, werte)) for _, _, wert in (_SERVICES_FERTIG, _UMSATZ)] if mit_vergleich else []),
+                *([veraenderung(*map(wert, werte)) for _, _, wert in verglichen] if mit_vergleich else []),
             ], fett=z.leistung is None)
             zeile += 1
 
-    spalten = [_SERVICES_FERTIG, _SERVICES_ANNAHME, _AUFTRAEGE, _VERLEIHE, _SKI, _TAGE, _UMSATZ]
-    blatt = blatt_anlegen("Wochen", ["Woche bis", "Bereich"], [f"{name} · {titel}" for name in namen for titel, _, _ in spalten],
+    spalten = _JE_WOCHE[teil]
+    # Im Skiservice eine Zeile je Woche: Services und Bindungschecks haben eigene Spalten
+    zeilen = [None] if teil == Teil.skiservice else [b.bereich for b in daten.bereiche]
+    blatt = blatt_anlegen(f"{name_teil} Wochen", ["Woche bis", *(["Bereich"] if teil != Teil.skiservice else [])],
+                          [f"{name} · {titel}" for name in namen for titel, _, _ in spalten],
                           "Die Wochen gelten für alle Saisons gemeinsam. Leer: die Woche liegt noch in der Zukunft.")
     zeile = 7
-    for woche, titel_ in enumerate(daten.wochen):
-        for bereich in daten.bereiche:
+    for woche, bis in enumerate(daten.wochen):
+        for bereich in zeilen:
             zellen: list[tuple[Optional[float], str]] = []
             for i in stellen:
                 eintraege = daten.saisons[i].verlauf[woche]
-                werte_ = None if eintraege is None else next((e for e in eintraege if e.bereich == bereich.bereich), BereichWerte(bereich=bereich.bereich))
+                werte_ = None if eintraege is None else _zusammen([e for e in eintraege if bereich in (None, e.bereich)])
                 zellen += [(None if werte_ is None else wert(werte_), format_) for _, format_, wert in spalten]
-            schreiben(blatt, zeile, [titel_, bereich.bereich], zellen)
+            schreiben(blatt, zeile, [bis, *([bereich] if bereich else [])], zellen)
             zeile += 1
 
-    blatt = blatt_anlegen("Dauer", ["Annahme bis fertig"], [f"{name} · {titel}" for name in namen for titel in ("Ski", "Anteil")],
+    if teil != Teil.skiservice:
+        return
+    blatt = blatt_anlegen(f"{name_teil} Dauer", ["Annahme bis fertig"], [f"{name} · {titel}" for name in namen for titel in ("Ski", "Anteil")],
                           "Kalendertage. Ski ohne eingetragenes Fertigdatum fehlen.")
     for nr, stufe in enumerate(daten.dauer_stufen):
         gesamt = [daten.saisons[i].gesamt for i in stellen]
         schreiben(blatt, 7 + nr, [stufe], [e for g in gesamt for e in (
             (g.dauer_stufen[nr], _ZAHL), (g.dauer_stufen[nr] / g.dauer_ski if g.dauer_ski else None, _PROZENT))])
-
-    puffer = BytesIO()
-    mappe.save(puffer)
-    return puffer.getvalue()
 
 
 def als_read(analyse: Analyse) -> Optional[AnalyseRead]:
